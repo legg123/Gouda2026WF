@@ -14,4 +14,8 @@
     <Import Include="System.Windows.Forms" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="UI.for.WinForms.AllControls.Net80" Version="2026.2.520" />
+  </ItemGroup>
+
 </Project>
