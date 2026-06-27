@@ -355,7 +355,7 @@ Public Class ucProductos
         Dim colChk As New GridViewCheckBoxColumn("Marcado") With {.HeaderText = " ", .FieldName = "Marcado", .Width = 36, .MaxWidth = 36}
         gridPC.Columns.Add(colChk)
         gridPC.Columns.Add(ColTxt("Id_Cliente", "Id", 60, True))
-        gridPC.Columns.Add(ColTxt("N_Cliente", "Cliente", 0, True))
+        gridPC.Columns.Add(New GridViewTextBoxColumn("N_Cliente") With {.HeaderText = "Cliente", .FieldName = "N_Cliente", .ReadOnly = True, .Width = 400, .MinWidth = 320})
         gridPC.Columns.Add(ColTxt("Cve_Cliente", "Clave", 80, True))
         Dim colPre As New GridViewDecimalColumn("Precio_Lista") With {.HeaderText = "Precio", .FieldName = "Precio_Lista", .Width = 110, .ReadOnly = True, .FormatString = "{0:N2}", .TextAlignment = ContentAlignment.MiddleRight}
         gridPC.Columns.Add(colPre)
