@@ -839,7 +839,8 @@ Public Class ucProductos
         Next
     End Sub
 
-    Private Sub RebindPC()
+    Private Sub RebindPC(Optional preservarSeleccion As Boolean = False)
+        Dim idSel = If(preservarSeleccion AndAlso _pcSel IsNot Nothing, _pcSel.Id_Cliente, 0)
         Dim q = txtBuscarPC.Text.Trim().ToLowerInvariant()
         Dim datos = _pcFull
         If q <> "" Then
@@ -848,6 +849,7 @@ Public Class ucProductos
         gridPC.DataSource = Nothing
         gridPC.DataSource = New BindingList(Of PrecioClienteProd)(datos)
         If lblCountPC IsNot Nothing Then lblCountPC.Text = $"{_pcFull.Count} cliente(s)"
+        If idSel > 0 Then SeleccionarFilaPC(idSel)
     End Sub
 
     Private Function PcSearch(r As PrecioClienteProd) As String
@@ -888,7 +890,7 @@ Public Class ucProductos
     Private Sub OnMarcarTodos(sender As Object, e As EventArgs)
         Dim marcar = Not _pcFull.Any(Function(r) r.Marcado)
         For Each r In _pcFull : r.Marcado = marcar : Next
-        RebindPC()
+        RebindPC(True)
         ActualizarMarcados()
     End Sub
 
@@ -905,7 +907,7 @@ Public Class ucProductos
             End If
             r.Precio_Lista = Math.Max(0D, Math.Round(precio, 2))
         Next
-        RebindPC()
+        RebindPC(True)
     End Sub
 
     Private Sub OnIgualarPVenta(sender As Object, e As EventArgs)
@@ -913,7 +915,7 @@ Public Class ucProductos
         Dim pv2 = If(_prod IsNot Nothing, _prod.PrecioVenta, 0D)
         For Each r In _pcFull : If r.Marcado Then r.Precio_Lista = pv2
         Next
-        RebindPC()
+        RebindPC(True)
     End Sub
 
     Private Sub OnGrabarPreciosPC(sender As Object, e As EventArgs)
