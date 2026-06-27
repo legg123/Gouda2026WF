@@ -15,6 +15,61 @@ Public Class Unidad
     Public Property Decimales As Integer = 2
 End Class
 
+''' <summary>Producto (catálogo PRODUCTOS, recurso 7).</summary>
+Public Class Producto
+    Public Property Id_Producto As Integer
+    Public Property C_Producto As String = ""
+    Public Property N_Producto As String = ""
+    Public Property Id_Familia As Integer
+    Public Property N_Familia As String = ""
+    Public Property Id_IvaVenta As Integer
+    Public Property N_IvaVenta As String = ""
+    Public Property Id_IvaCompra As Integer
+    Public Property N_IvaCompra As String = ""
+    Public Property Id_Unidad_Inv As Integer
+    Public Property N_UnidadInv As String = ""
+    Public Property Id_Unidad_Costo As Integer
+    Public Property N_UnidadCosto As String = ""
+    Public Property PrecioVenta As Decimal
+    Public Property Descuento As Decimal
+    Public Property PrecioCompra As Decimal
+    Public Property PesoProm As Decimal
+    Public Property VarPeso As Decimal
+    Public Property Id_IEPS As Integer
+    Public Property N_IEPS As String = ""
+    Public Property DesActivo As Boolean
+    Public Property Almacenable As Boolean = True
+    Public Property LotesInv As Boolean = True
+    Public Property Ped_Numero As String = "S/N"
+    Public Property Ped_Fecha As Date = New Date(1900, 1, 1)
+    Public Property Ped_Aduana As String = "S/A"
+End Class
+
+Public Class TablaIva
+    Public Property Id_Iva As Integer
+    Public Property P_Iva As Decimal
+    Public Property N_Iva As String = ""
+End Class
+
+Public Class TablaIeps
+    Public Property Id_IEPS As Integer
+    Public Property P_IEPS As Decimal
+    Public Property N_IEPS As String = ""
+End Class
+
+''' <summary>PRODUCTOS_APP (1:1 con PRODUCTOS) — pestaña Imagen.</summary>
+Public Class ProductoApp
+    Public Property Id_Producto As Integer
+    Public Property N_Producto As String = ""
+    Public Property Origen As String = ""
+    Public Property Presentacion As String = ""
+    Public Property Tipo As String = ""
+    Public Property Marca As String = ""
+    Public Property Caracteristicas As String = ""
+    Public Property ImagenCH As Byte()
+    Public Property ImagenGR As Byte()
+End Class
+
 ''' <summary>
 ''' Acceso a datos de catálogos. Familias pasa por el SP dbo.sp_Familias
 ''' (@operacion): 0=lista(@q) 1=consulta(@Id_Familia) 2=alta(@N_Familia)→Id
@@ -194,6 +249,213 @@ Public Module Catalogos
             Using c = CmdSp(con, "dbo.sp_Unidades", 4)
                 c.Parameters.Add("@ID_Unidad", SqlDbType.Int).Value = id
                 Return Convert.ToInt32(c.ExecuteScalar()) = 1
+            End Using
+        End Using
+    End Function
+
+    ' ── Helpers de lectura defensiva (columna puede no venir) ─────────
+    Private Function Cols(rd As SqlDataReader) As HashSet(Of String)
+        Dim s As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        For i = 0 To rd.FieldCount - 1 : s.Add(rd.GetName(i)) : Next
+        Return s
+    End Function
+    Private Function SOf(rd As SqlDataReader, cs As HashSet(Of String), name As String) As String
+        If Not cs.Contains(name) Then Return ""
+        Dim o = rd.GetOrdinal(name) : Return If(rd.IsDBNull(o), "", Convert.ToString(rd.GetValue(o)).TrimEnd())
+    End Function
+    Private Function IntOf(rd As SqlDataReader, cs As HashSet(Of String), name As String) As Integer
+        If Not cs.Contains(name) Then Return 0
+        Dim o = rd.GetOrdinal(name) : Return If(rd.IsDBNull(o), 0, Convert.ToInt32(rd.GetValue(o)))
+    End Function
+    Private Function DecOf(rd As SqlDataReader, cs As HashSet(Of String), name As String) As Decimal
+        If Not cs.Contains(name) Then Return 0D
+        Dim o = rd.GetOrdinal(name) : Return If(rd.IsDBNull(o), 0D, Convert.ToDecimal(rd.GetValue(o)))
+    End Function
+    Private Function BoolOf(rd As SqlDataReader, cs As HashSet(Of String), name As String) As Boolean
+        If Not cs.Contains(name) Then Return False
+        Dim o = rd.GetOrdinal(name) : Return Not rd.IsDBNull(o) AndAlso Convert.ToBoolean(rd.GetValue(o))
+    End Function
+    Private Function DateOf(rd As SqlDataReader, cs As HashSet(Of String), name As String, def As Date) As Date
+        If Not cs.Contains(name) Then Return def
+        Dim o = rd.GetOrdinal(name) : Return If(rd.IsDBNull(o), def, Convert.ToDateTime(rd.GetValue(o)))
+    End Function
+    Private Function BytesOf(rd As SqlDataReader, cs As HashSet(Of String), name As String) As Byte()
+        If Not cs.Contains(name) Then Return Nothing
+        Dim o = rd.GetOrdinal(name)
+        If rd.IsDBNull(o) Then Return Nothing
+        Return CType(rd.GetValue(o), Byte())
+    End Function
+
+    ' ── PRODUCTOS (dbo.sp_Productos @operacion 0-4) ───────────────────
+    Private Function LeerProducto(rd As SqlDataReader, cs As HashSet(Of String)) As Producto
+        Return New Producto With {
+            .Id_Producto = IntOf(rd, cs, "Id_Producto"), .C_Producto = SOf(rd, cs, "C_Producto"), .N_Producto = SOf(rd, cs, "N_Producto"),
+            .Id_Familia = IntOf(rd, cs, "Id_Familia"), .N_Familia = SOf(rd, cs, "N_Familia"),
+            .Id_IvaVenta = IntOf(rd, cs, "Id_IvaVenta"), .N_IvaVenta = SOf(rd, cs, "N_IvaVenta"),
+            .Id_IvaCompra = IntOf(rd, cs, "Id_IvaCompra"),
+            .Id_Unidad_Inv = IntOf(rd, cs, "Id_Unidad_Inv"), .N_UnidadInv = SOf(rd, cs, "N_UnidadAbr"),
+            .Id_Unidad_Costo = IntOf(rd, cs, "Id_Unidad_Costo"),
+            .PrecioVenta = DecOf(rd, cs, "PrecioVenta"), .Descuento = DecOf(rd, cs, "Descuento"), .PrecioCompra = DecOf(rd, cs, "PrecioCompra"),
+            .PesoProm = DecOf(rd, cs, "PesoProm"), .VarPeso = DecOf(rd, cs, "VarPeso"),
+            .Id_IEPS = IntOf(rd, cs, "Id_IEPS"), .DesActivo = BoolOf(rd, cs, "DesActivo"),
+            .Almacenable = BoolOf(rd, cs, "Almacenable"), .LotesInv = BoolOf(rd, cs, "LotesInv"),
+            .Ped_Numero = SOf(rd, cs, "Ped_Numero"), .Ped_Fecha = DateOf(rd, cs, "Ped_Fecha", New Date(1900, 1, 1)), .Ped_Aduana = SOf(rd, cs, "Ped_Aduana")}
+    End Function
+
+    Public Function ListarProductos(Optional q As String = Nothing) As List(Of Producto)
+        Dim lista As New List(Of Producto)
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_Productos", 0)
+                c.Parameters.Add("@soloActivos", SqlDbType.Bit).Value = False
+                c.Parameters.Add("@idFamilia", SqlDbType.Int).Value = 0
+                c.Parameters.Add("@q", SqlDbType.VarChar, 200).Value = If(String.IsNullOrWhiteSpace(q), CObj(DBNull.Value), q.Trim())
+                c.Parameters.Add("@limit", SqlDbType.Int).Value = 0
+                Using rd = c.ExecuteReader()
+                    Dim cs = Cols(rd)
+                    While rd.Read() : lista.Add(LeerProducto(rd, cs)) : End While
+                End Using
+            End Using
+        End Using
+        Return lista
+    End Function
+
+    Public Function ObtenerProducto(id As Integer) As Producto
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_Productos", 1)
+                c.Parameters.Add("@Id_Producto", SqlDbType.Int).Value = id
+                Using rd = c.ExecuteReader()
+                    If rd.Read() Then Return LeerProducto(rd, Cols(rd))
+                End Using
+            End Using
+        End Using
+        Return Nothing
+    End Function
+
+    Private Sub ParamsProducto(c As SqlCommand, p As Producto)
+        c.Parameters.AddWithValue("@C_Producto", p.C_Producto.Trim())
+        c.Parameters.AddWithValue("@N_Producto", p.N_Producto.Trim())
+        c.Parameters.AddWithValue("@Id_Familia", p.Id_Familia)
+        c.Parameters.AddWithValue("@Id_IvaVenta", p.Id_IvaVenta)
+        c.Parameters.AddWithValue("@Id_IvaCompra", p.Id_IvaCompra)
+        c.Parameters.AddWithValue("@Id_Unidad_Inv", p.Id_Unidad_Inv)
+        c.Parameters.AddWithValue("@Id_Unidad_Costo", p.Id_Unidad_Costo)
+        c.Parameters.AddWithValue("@PrecioVenta", p.PrecioVenta)
+        c.Parameters.AddWithValue("@Descuento", p.Descuento)
+        c.Parameters.AddWithValue("@PrecioCompra", p.PrecioCompra)
+        c.Parameters.AddWithValue("@PesoProm", p.PesoProm)
+        c.Parameters.AddWithValue("@VarPeso", p.VarPeso)
+        c.Parameters.AddWithValue("@Id_IEPS", If(p.Id_IEPS > 0, CObj(p.Id_IEPS), DBNull.Value))
+        c.Parameters.AddWithValue("@DesActivo", p.DesActivo)
+        c.Parameters.AddWithValue("@Almacenable", p.Almacenable)
+        c.Parameters.AddWithValue("@LotesInv", p.LotesInv)
+        c.Parameters.AddWithValue("@Ped_Numero", If(String.IsNullOrWhiteSpace(p.Ped_Numero), "S/N", p.Ped_Numero.Trim()))
+        c.Parameters.AddWithValue("@Ped_Fecha", p.Ped_Fecha)
+        c.Parameters.AddWithValue("@Ped_Aduana", If(String.IsNullOrWhiteSpace(p.Ped_Aduana), "S/A", p.Ped_Aduana.Trim()))
+    End Sub
+
+    Public Function CrearProducto(p As Producto) As Integer
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_Productos", 2)
+                ParamsProducto(c, p)
+                Return Convert.ToInt32(c.ExecuteScalar())
+            End Using
+        End Using
+    End Function
+
+    Public Function ActualizarProducto(p As Producto) As Boolean
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_Productos", 3)
+                c.Parameters.AddWithValue("@Id_Producto", p.Id_Producto)
+                ParamsProducto(c, p)
+                Return Convert.ToInt32(c.ExecuteScalar()) > 0
+            End Using
+        End Using
+    End Function
+
+    Public Function EliminarProducto(id As Integer) As Boolean
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_Productos", 4)
+                c.Parameters.Add("@Id_Producto", SqlDbType.Int).Value = id
+                Return Convert.ToInt32(c.ExecuteScalar()) = 1
+            End Using
+        End Using
+    End Function
+
+    ' ── IVA / IEPS (lookups) ──────────────────────────────────────────
+    Public Function ListarIva() As List(Of TablaIva)
+        Dim l As New List(Of TablaIva)
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_Tabla_Iva", 0)
+                Using rd = c.ExecuteReader()
+                    Dim cs = Cols(rd)
+                    While rd.Read()
+                        l.Add(New TablaIva With {.Id_Iva = IntOf(rd, cs, "Id_Iva"), .P_Iva = DecOf(rd, cs, "P_Iva"), .N_Iva = SOf(rd, cs, "N_Iva")})
+                    End While
+                End Using
+            End Using
+        End Using
+        Return l
+    End Function
+
+    Public Function ListarIeps() As List(Of TablaIeps)
+        Dim l As New List(Of TablaIeps)
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_Tabla_IEPS", 0)
+                Using rd = c.ExecuteReader()
+                    Dim cs = Cols(rd)
+                    While rd.Read()
+                        l.Add(New TablaIeps With {.Id_IEPS = IntOf(rd, cs, "Id_IEPS"), .P_IEPS = DecOf(rd, cs, "P_IEPS"), .N_IEPS = SOf(rd, cs, "N_IEPS")})
+                    End While
+                End Using
+            End Using
+        End Using
+        Return l
+    End Function
+
+    ' ── IMAGEN / PRODUCTOS_APP (dbo.sp_ProductosImg) ──────────────────
+    Public Function ObtenerProductoApp(idProducto As Integer) As ProductoApp
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_ProductosImg", 0)
+                c.Parameters.Add("@Id_Producto", SqlDbType.Int).Value = idProducto
+                Using rd = c.ExecuteReader()
+                    If rd.Read() Then
+                        Dim cs = Cols(rd)
+                        Return New ProductoApp With {
+                            .Id_Producto = IntOf(rd, cs, "Id_Producto"), .N_Producto = SOf(rd, cs, "N_Producto"),
+                            .Origen = SOf(rd, cs, "Origen"), .Presentacion = SOf(rd, cs, "Presentacion"),
+                            .Tipo = SOf(rd, cs, "Tipo"), .Marca = SOf(rd, cs, "Marca"),
+                            .Caracteristicas = SOf(rd, cs, "Caracteristicas"),
+                            .ImagenCH = BytesOf(rd, cs, "ImagenCH"), .ImagenGR = BytesOf(rd, cs, "ImagenGR")}
+                    End If
+                End Using
+            End Using
+        End Using
+        Return Nothing
+    End Function
+
+    ''' <summary>op=1 — upsert de PRODUCTOS_APP (imagen + características).</summary>
+    Public Function GuardarProductoApp(p As ProductoApp) As Boolean
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_ProductosImg", 1)
+                c.Parameters.AddWithValue("@Id_Producto", p.Id_Producto)
+                c.Parameters.AddWithValue("@N_Producto", If(p.N_Producto, ""))
+                c.Parameters.AddWithValue("@Origen", If(p.Origen, ""))
+                c.Parameters.AddWithValue("@Presentacion", If(p.Presentacion, ""))
+                c.Parameters.AddWithValue("@Tipo", If(p.Tipo, ""))
+                c.Parameters.AddWithValue("@Marca", If(p.Marca, ""))
+                c.Parameters.AddWithValue("@Caracteristicas", If(p.Caracteristicas, ""))
+                c.Parameters.Add("@ImagenCH", SqlDbType.VarBinary).Value = If(p.ImagenCH Is Nothing, CObj(DBNull.Value), p.ImagenCH)
+                c.Parameters.Add("@ImagenGR", SqlDbType.VarBinary).Value = If(p.ImagenGR Is Nothing, CObj(DBNull.Value), p.ImagenGR)
+                Return Convert.ToInt32(c.ExecuteScalar()) >= 0
             End Using
         End Using
     End Function
