@@ -55,15 +55,11 @@ Public Class frmLookupProductos
         Dim sep As New Panel With {.Dock = DockStyle.Right, .Width = 8}
         pie.Controls.Add(lblInfo) : pie.Controls.Add(btnSel) : pie.Controls.Add(sep) : pie.Controls.Add(btnCancel)
 
-        grid = New RadGridView With {.Dock = DockStyle.Fill, .ReadOnly = True, .MultiSelect = False, .AutoGenerateColumns = False}
-        grid.ShowGroupPanel = False
-        grid.MasterTemplate.AllowAddNewRow = False
-        grid.MasterTemplate.ShowRowHeaderColumn = False
-        grid.SelectionMode = GridViewSelectionMode.FullRowSelect
-        grid.Columns.Add(New GridViewTextBoxColumn("C_Producto") With {.HeaderText = "Código", .FieldName = "C_Producto", .Width = 130, .MaxWidth = 130, .MinWidth = 80})
-        grid.Columns.Add(New GridViewTextBoxColumn("N_Producto") With {.HeaderText = "Nombre", .FieldName = "N_Producto"})
-        grid.Columns.Add(New GridViewTextBoxColumn("N_Familia") With {.HeaderText = "Familia", .FieldName = "N_Familia", .Width = 150, .MaxWidth = 150, .MinWidth = 80})
-        grid.AutoSizeColumnsMode = GridViewAutoSizeColumnsMode.Fill
+        grid = New RadGridView()
+        GridBase.Configurar(grid)
+        grid.Columns.Add(GridBase.ColTxt("C_Producto", "Código", 130, fijo:=True))
+        grid.Columns.Add(GridBase.ColTxt("N_Producto", "Nombre"))
+        grid.Columns.Add(GridBase.ColTxt("N_Familia", "Familia", 150, fijo:=True))
         AddHandler grid.CellDoubleClick, Sub(s, e) Aceptar()
         AddHandler grid.KeyDown, Sub(s, e)
                                      If e.KeyCode = Keys.Enter Then e.Handled = True : Aceptar()
