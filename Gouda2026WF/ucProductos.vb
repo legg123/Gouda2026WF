@@ -859,6 +859,7 @@ Public Class ucProductos
     Private Sub ActualizarMarcados()
         Dim n = _pcFull.Where(Function(r) r.Marcado).Count()
         lblMarcados.Text = $"{n} marcado(s)"
+        btnMarcarTodos.Text = If(n > 0, "Desmarcar todos", "Marcar todos")
         ActualizarBotonesPC()
     End Sub
 
