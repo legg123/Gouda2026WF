@@ -804,7 +804,9 @@ Public Class ucProductos
         Return _prod IsNot Nothing AndAlso Not _esNuevo AndAlso _perm.Write AndAlso Not _bloqueo.Bloqueado
     End Function
 
-    Private Sub CargarPreciosCliente()
+    ''' <summary>Recarga precios por cliente. Si <paramref name="idReseleccionar"/> &gt; 0,
+    ''' vuelve a seleccionar esa fila tras recargar (no se pierde la selección al Grabar/Actualizar).</summary>
+    Private Sub CargarPreciosCliente(Optional idReseleccionar As Integer = 0)
         Try
             Cursor = Cursors.WaitCursor
             _pcFull = ListarPreciosCliente(_prod.Id_Producto)
@@ -817,11 +819,24 @@ Public Class ucProductos
             txtClienteId.Text = "0" : chkProdDesc.Checked = False : txtDescPct.Text = "0.00" : dtVigencia.Value = Date.Today
             RebindPC()
             ActualizarMarcados()
+            If idReseleccionar > 0 Then SeleccionarFilaPC(idReseleccionar)
         Catch ex As Exception
             Estado("Error al cargar precios por cliente: " & ex.Message)
         Finally
             Cursor = Cursors.Default
         End Try
+    End Sub
+
+    ''' <summary>Re-selecciona en el grid la fila del cliente indicado (si está visible).</summary>
+    Private Sub SeleccionarFilaPC(idCliente As Integer)
+        For Each row As GridViewRowInfo In gridPC.Rows
+            Dim r = TryCast(row.DataBoundItem, PrecioClienteProd)
+            If r IsNot Nothing AndAlso r.Id_Cliente = idCliente Then
+                gridPC.CurrentRow = row
+                row.IsSelected = True
+                Exit For
+            End If
+        Next
     End Sub
 
     Private Sub RebindPC()
@@ -905,13 +920,14 @@ Public Class ucProductos
         If Not PuedeGestionarPC() Then MsgPermiso("WRITE") : Return
         Dim marcados = _pcFull.Where(Function(r) r.Marcado).ToList()
         If marcados.Count = 0 Then MessageBox.Show("Marque al menos un registro.", "Clientes", MessageBoxButtons.OK, MessageBoxIcon.Warning) : Return
+        Dim idSel = If(_pcSel IsNot Nothing, _pcSel.Id_Cliente, 0)
         Try
             Cursor = Cursors.WaitCursor
             For Each r In marcados
                 ActualizarPrecioCliente(_prod.Id_Producto, r.Id_Cliente, r.Precio_Lista)
             Next
             Estado($"{marcados.Count} precio(s) actualizado(s).")
-            CargarPreciosCliente()
+            CargarPreciosCliente(idSel)
         Catch ex As Exception
             MessageBox.Show("Error al grabar precios: " & ex.Message, "Clientes", MessageBoxButtons.OK, MessageBoxIcon.Error)
         Finally
@@ -936,11 +952,12 @@ Public Class ucProductos
 
     Private Sub OnActualizarDescuentoPC(sender As Object, e As EventArgs)
         If Not PuedeGestionarPC() OrElse _pcSel Is Nothing Then Return
+        Dim idSel = _pcSel.Id_Cliente
         Try
             Cursor = Cursors.WaitCursor
-            ActualizarDescuentoCliente(_prod.Id_Producto, _pcSel.Id_Cliente, chkProdDesc.Checked, ParseDec(txtDescPct.Text), dtVigencia.Value.Date)
+            ActualizarDescuentoCliente(_prod.Id_Producto, idSel, chkProdDesc.Checked, ParseDec(txtDescPct.Text), dtVigencia.Value.Date)
             Estado("Descuento actualizado.")
-            CargarPreciosCliente()
+            CargarPreciosCliente(idSel)
         Catch ex As Exception
             MessageBox.Show("Error al actualizar el descuento: " & ex.Message, "Clientes", MessageBoxButtons.OK, MessageBoxIcon.Error)
         Finally
