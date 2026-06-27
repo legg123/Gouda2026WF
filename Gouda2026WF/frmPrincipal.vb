@@ -142,6 +142,8 @@ Public Class frmPrincipal
                 Return New ucFamilias()
             Case "/catalogos/unidades"
                 Return New ucUnidades()
+            Case "/catalogos/productos"
+                Return New ucProductos()
             Case "/admin/apariencia"
                 Return New ucApariencia()
             Case "/admin/usuarios"
