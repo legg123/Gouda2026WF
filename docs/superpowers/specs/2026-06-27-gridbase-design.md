@@ -28,7 +28,8 @@ Módulo nuevo, sin estado, en `C:\PROYECTO_QIVS\Gouda2026WF\GridBase.vb`.
 Public Sub Configurar(g As RadGridView,
                       Optional editable As Boolean = False,
                       Optional filtro As Boolean = False,
-                      Optional dock As Boolean = True)
+                      Optional dock As Boolean = True,
+                      Optional tooltips As Boolean = True)
 ```
 
 Aplica el estándar repetido hoy en los 6 grids:
@@ -43,6 +44,26 @@ Aplica el estándar repetido hoy en los 6 grids:
 - `g.SelectionMode = GridViewSelectionMode.FullRowSelect`
 - `g.AutoSizeColumnsMode = GridViewAutoSizeColumnsMode.Fill`
 - Si `dock` ⇒ `g.Dock = DockStyle.Fill`
+- Si `tooltips` ⇒ engancha el tooltip de celda truncada (ver abajo)
+
+### Tooltip de celda truncada
+
+Cuando el texto de una celda no cabe en su ancho, al pasar el mouse se muestra
+el **valor completo** como tooltip. Comportamiento global aportado por el grid
+base (Telerik UI for WinForms 2026.2.520).
+
+Implementación:
+
+- En `Configurar` (si `tooltips`): `AddHandler g.CellToolTipTextNeeded, AddressOf OnCellToolTip`.
+- Handler `OnCellToolTip(sender As Object, e As ToolTipTextNeededEventArgs)`:
+  - El `sender` es el elemento visual de la celda (`GridDataCellElement`).
+    Sólo se procesan celdas de datos (se ignoran header, filtro, group, etc.).
+  - Se compara el ancho del texto renderizado
+    (`TextRenderer.MeasureText(cell.Text, cell.Font)`) contra el ancho disponible
+    de la celda (`cell.Size.Width` menos el padding). Si el texto excede el ancho
+    ⇒ `e.ToolTipText = <valor formateado completo de la celda>`; en caso contrario
+    se deja vacío (sin tooltip cuando el dato ya se ve completo).
+- Sólo lectura de propiedades del elemento; no altera datos ni selección.
 
 ### Builders de columna
 
@@ -88,7 +109,9 @@ El builder local `ColTxt` de ucProductos se elimina y se usan los del módulo.
 
 ## Qué NO cambia
 
-- Comportamiento visible idéntico (mismas props, mismos formatos de fecha/decimal).
+- Comportamiento visible idéntico (mismas props, mismos formatos de fecha/decimal),
+  **salvo** la nueva mejora global de tooltip en celdas truncadas, que se aplica a
+  todos los grids migrados por venir del grid base.
 - Columnas específicas, eventos (`CurrentRowChanged`, `CellValueChanged`, etc.) y
   anchos especiales se mantienen tal cual.
 - La lógica de cada pantalla (permisos, bloqueo, carga de datos) no se altera.
@@ -97,6 +120,8 @@ El builder local `ColTxt` de ucProductos se elimina y se usan los del módulo.
 
 - `dotnet build Gouda2026WF.sln -c Debug` ⇒ 0 errores tras cada archivo migrado.
 - Revisión manual de que cada grid conserva sus columnas, orden y anchos.
+- Verificar el tooltip: en una celda con texto recortado (p. ej. Cliente largo)
+  el tooltip muestra el valor completo; en una celda que cabe, no aparece tooltip.
 - Precedente del proyecto: verificación por build (no hay suite de tests).
 
 ## Orden de implementación sugerido
