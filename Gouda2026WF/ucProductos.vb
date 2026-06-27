@@ -16,9 +16,9 @@ Public Class ucProductos
     Private _registroAnterior As Integer = 0
     Private ReadOnly _tip As New ToolTip()
 
-    Private _productos As New List(Of Producto)
     Private _prod As Producto
     Private _editando, _esNuevo As Boolean
+    Private _filtroFamiliaId As Integer = 0
 
     ' Catálogos cacheados (resolución de nombres)
     Private _ivas As New List(Of TablaIva)
@@ -36,6 +36,9 @@ Public Class ucProductos
     Private lblLock, lblBadge As Label
     Private _chips As ChipsPermisos
     Private btnBuscar, btnNuevo, btnEditar, btnEliminar, btnGuardar, btnCancelar As RadButton
+    Private txtFiltroFam As RadTextBox
+    Private btnFiltroFam As RadButton
+    Private lblFiltroFam As Label
 
     Private txtCodigo, txtNombre As RadTextBox
     Private txtIdFamilia, txtIdUnidadInv, txtIdUnidadCosto, txtIdIvaVenta, txtIdIvaCompra, txtIdIeps As RadTextBox
@@ -92,15 +95,35 @@ Public Class ucProductos
             .TextAlign = ContentAlignment.MiddleLeft, .Padding = New Padding(12, 0, 0, 0)}
         pnlLock.Controls.Add(lblLock)
 
+        Dim filtroBar = ConstruirFiltro()
         Dim toolbar = ConstruirToolbar()
 
         card.Controls.Add(pv)
         card.Controls.Add(pnlEmpty)
         card.Controls.Add(pnlLock)
+        card.Controls.Add(filtroBar)
         card.Controls.Add(toolbar)
         card.Controls.Add(_status)
         Controls.Add(card)
     End Sub
+
+    Private Function ConstruirFiltro() As Panel
+        Dim bar As New Panel With {.Dock = DockStyle.Top, .Height = 40, .BackColor = Color.FromArgb(248, 250, 252), .Padding = New Padding(12, 7, 12, 7)}
+        AddHandler bar.Paint, Sub(s, e) e.Graphics.DrawLine(Pens.Gainsboro, 0, bar.Height - 1, bar.Width, bar.Height - 1)
+        bar.Controls.Add(New Label With {.Text = "Filtrar por familia:", .Location = New Point(0, 8), .AutoSize = True,
+            .Font = New Font("Segoe UI", 8.75F, FontStyle.Bold), .ForeColor = Color.FromArgb(85, 85, 85)})
+        txtFiltroFam = New RadTextBox With {.Location = New Point(128, 4), .Size = New Size(56, 24), .ReadOnly = True, .Text = "0", .Font = New Font("Segoe UI", 9.5F)}
+        bar.Controls.Add(txtFiltroFam)
+        btnFiltroFam = New RadButton With {.Text = "...", .Location = New Point(190, 4), .Size = New Size(34, 26)}
+        AddHandler btnFiltroFam.Click, AddressOf OnFiltroFamilia
+        bar.Controls.Add(btnFiltroFam)
+        lblFiltroFam = New Label With {.Location = New Point(232, 8), .Size = New Size(300, 20), .ForeColor = Navy, .Font = New Font("Segoe UI", 9.5F, FontStyle.Bold), .Text = "(Todas)"}
+        bar.Controls.Add(lblFiltroFam)
+        Dim btnQuitar As New RadButton With {.Text = "Mostrar todas", .Location = New Point(540, 4), .Size = New Size(120, 26)}
+        AddHandler btnQuitar.Click, AddressOf OnFiltroQuitar
+        bar.Controls.Add(btnQuitar)
+        Return bar
+    End Function
 
     Private Function ConstruirToolbar() As Panel
         Dim bar As New Panel With {.Dock = DockStyle.Top, .Height = 46, .BackColor = Color.FromArgb(244, 246, 248), .Padding = New Padding(10, 7, 10, 7)}
@@ -308,22 +331,28 @@ Public Class ucProductos
 
     ' ── Acciones ─────────────────────────────────────────────────────
     Private Sub OnBuscar(sender As Object, e As EventArgs)
-        Try
-            Cursor = Cursors.WaitCursor
-            _productos = ListarProductos()
-        Catch ex As Exception
-            MessageBox.Show("Error al cargar productos: " & ex.Message, "Productos", MessageBoxButtons.OK, MessageBoxIcon.Error) : Return
-        Finally
-            Cursor = Cursors.Default
-        End Try
-        Using dlg As New frmLookup("Seleccionar producto", _productos,
-            {("C_Producto", "Código", 120), ("N_Producto", "Nombre", 0), ("N_Familia", "Familia", 150)},
-            "Id_Producto", If(_prod IsNot Nothing, _prod.Id_Producto, 0))
-            If dlg.ShowDialog(Me) = DialogResult.OK Then
-                Dim p = TryCast(dlg.Seleccion, Producto)
-                If p IsNot Nothing Then CargarProducto(p.Id_Producto)
+        ' Búsqueda server-side limitada a la familia del prefiltro (0 = todas), con límite.
+        Using dlg As New frmLookupProductos(_filtroFamiliaId, lblFiltroFam.Text, If(_prod IsNot Nothing, _prod.Id_Producto, 0))
+            If dlg.ShowDialog(Me) = DialogResult.OK AndAlso dlg.Seleccion IsNot Nothing Then
+                CargarProducto(dlg.Seleccion.Id_Producto)
             End If
         End Using
+    End Sub
+
+    Private Sub OnFiltroFamilia(sender As Object, e As EventArgs)
+        Using dlg As New frmLookup("Seleccionar familia (filtro)", ListarFamilias(),
+            {("Id_Familia", "#", 60), ("N_Familia", "Familia", 0)}, "Id_Familia", _filtroFamiliaId)
+            If dlg.ShowDialog(Me) = DialogResult.OK Then
+                Dim f = TryCast(dlg.Seleccion, Familia)
+                If f IsNot Nothing Then
+                    _filtroFamiliaId = f.Id_Familia : txtFiltroFam.Text = f.Id_Familia.ToString() : lblFiltroFam.Text = f.N_Familia
+                End If
+            End If
+        End Using
+    End Sub
+
+    Private Sub OnFiltroQuitar(sender As Object, e As EventArgs)
+        _filtroFamiliaId = 0 : txtFiltroFam.Text = "0" : lblFiltroFam.Text = "(Todas)"
     End Sub
 
     Private Sub OnNuevo(sender As Object, e As EventArgs)
@@ -365,7 +394,6 @@ Public Class ucProductos
             Else
                 ActualizarProducto(p) : id = p.Id_Producto : Estado("Producto actualizado.")
             End If
-            _productos = ListarProductos()
             CargarProducto(id)
         Catch ex As Exception
             MessageBox.Show("Error al guardar: " & ex.Message, "Productos", MessageBoxButtons.OK, MessageBoxIcon.Error)
@@ -382,7 +410,7 @@ Public Class ucProductos
         Try
             Cursor = Cursors.WaitCursor
             If EliminarProducto(_prod.Id_Producto) Then
-                _prod = Nothing : _productos = ListarProductos() : ActualizarUi() : Estado("Producto eliminado.")
+                _prod = Nothing : ActualizarUi() : Estado("Producto eliminado.")
             Else
                 MessageBox.Show("El producto tiene movimientos y no puede eliminarse.", "Productos", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             End If

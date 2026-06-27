@@ -302,15 +302,16 @@ Public Module Catalogos
             .Ped_Numero = SOf(rd, cs, "Ped_Numero"), .Ped_Fecha = DateOf(rd, cs, "Ped_Fecha", New Date(1900, 1, 1)), .Ped_Aduana = SOf(rd, cs, "Ped_Aduana")}
     End Function
 
-    Public Function ListarProductos(Optional q As String = Nothing) As List(Of Producto)
+    ''' <summary>op=0 — lista de productos filtrada server-side por familia + texto, con límite.</summary>
+    Public Function ListarProductos(Optional idFamilia As Integer = 0, Optional q As String = Nothing, Optional limit As Integer = 0) As List(Of Producto)
         Dim lista As New List(Of Producto)
         Using con = NuevaConexion()
             con.Open()
             Using c = CmdSp(con, "sp_Productos", 0)
                 c.Parameters.Add("@soloActivos", SqlDbType.Bit).Value = False
-                c.Parameters.Add("@idFamilia", SqlDbType.Int).Value = 0
+                c.Parameters.Add("@idFamilia", SqlDbType.Int).Value = idFamilia
                 c.Parameters.Add("@q", SqlDbType.VarChar, 200).Value = If(String.IsNullOrWhiteSpace(q), CObj(DBNull.Value), q.Trim())
-                c.Parameters.Add("@limit", SqlDbType.Int).Value = 0
+                c.Parameters.Add("@limit", SqlDbType.Int).Value = limit
                 Using rd = c.ExecuteReader()
                     Dim cs = Cols(rd)
                     While rd.Read() : lista.Add(LeerProducto(rd, cs)) : End While
