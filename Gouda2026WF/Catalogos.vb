@@ -70,6 +70,40 @@ Public Class ProductoApp
     Public Property ImagenGR As Byte()
 End Class
 
+''' <summary>Precio de un cliente para un producto (PROD_CLIENTE visto por producto) — pestaña Clientes.</summary>
+Public Class PrecioClienteProd
+    Public Property Marcado As Boolean
+    Public Property Id_Cliente As Integer
+    Public Property N_Cliente As String = ""
+    Public Property Cve_Cliente As String = "S/C"
+    Public Property Precio_Lista As Decimal
+    Public Property Und_Venta As String = ""
+    Public Property Plazo_Rep As Integer
+    Public Property Fh_Actualizacion As Date = New Date(1900, 1, 1)
+    Public Property Descuento As Decimal
+    Public Property ProdDesc As Boolean
+    Public Property Fh_Vencimiento As Date = Date.Today
+    Public Property Unidad_Venta As Integer
+End Class
+
+''' <summary>Precio de un proveedor para un producto (PROD_PROVEED visto por producto, solo lectura) — pestaña Proveedores.</summary>
+Public Class PrecioProveedorProd
+    Public Property Id_Proveedor As Integer
+    Public Property N_Proveedor As String = ""
+    Public Property Cve_Proveedor As String = "S/C"
+    Public Property Precio_Lista As Decimal
+    Public Property Und_Venta As String = ""
+    Public Property Plazo_Rep As Integer
+    Public Property Fh_Actualizacion As Date = New Date(1900, 1, 1)
+End Class
+
+''' <summary>Cliente disponible para asignar a un producto (lookup pestaña Clientes).</summary>
+Public Class ClienteLista
+    Public Property Id_Cliente As Integer
+    Public Property N_Cliente As String = ""
+    Public Property RFC As String = ""
+End Class
+
 ''' <summary>
 ''' Acceso a datos de catálogos. Familias pasa por el SP dbo.sp_Familias
 ''' (@operacion): 0=lista(@q) 1=consulta(@Id_Familia) 2=alta(@N_Familia)→Id
@@ -459,6 +493,127 @@ Public Module Catalogos
                 Return Convert.ToInt32(c.ExecuteScalar()) >= 0
             End Using
         End Using
+    End Function
+
+    ' ── PRECIOS POR CLIENTE / pestaña Clientes (dbo.sp_ProductosCli @operacion) ──
+    ''' <summary>op=0 — precios de todos los clientes para el producto.</summary>
+    Public Function ListarPreciosCliente(idProducto As Integer) As List(Of PrecioClienteProd)
+        Dim l As New List(Of PrecioClienteProd)
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_ProductosCli", 0)
+                c.Parameters.Add("@Id_Producto", SqlDbType.Int).Value = idProducto
+                Using rd = c.ExecuteReader()
+                    Dim cs = Cols(rd)
+                    While rd.Read()
+                        l.Add(New PrecioClienteProd With {
+                            .Id_Cliente = IntOf(rd, cs, "Id_Cliente"), .N_Cliente = SOf(rd, cs, "N_Cliente"),
+                            .Cve_Cliente = SOf(rd, cs, "Cve_Cliente"), .Precio_Lista = DecOf(rd, cs, "Precio_Lista"),
+                            .Und_Venta = SOf(rd, cs, "Und_Venta"), .Plazo_Rep = IntOf(rd, cs, "Plazo_Rep"),
+                            .Fh_Actualizacion = DateOf(rd, cs, "Fh_Actualizacion", New Date(1900, 1, 1)),
+                            .Descuento = DecOf(rd, cs, "Descuento"), .ProdDesc = BoolOf(rd, cs, "ProdDesc"),
+                            .Fh_Vencimiento = DateOf(rd, cs, "Fh_Vencimiento", Date.Today),
+                            .Unidad_Venta = IntOf(rd, cs, "Unidad_Venta")})
+                    End While
+                End Using
+            End Using
+        End Using
+        Return l
+    End Function
+
+    ''' <summary>op=1 — actualiza el precio de lista de un cliente (modificación masiva por fila).</summary>
+    Public Function ActualizarPrecioCliente(idProducto As Integer, idCliente As Integer, precio As Decimal) As Integer
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_ProductosCli", 1)
+                c.Parameters.Add("@Id_Producto", SqlDbType.Int).Value = idProducto
+                c.Parameters.Add("@Id_Cliente", SqlDbType.Int).Value = idCliente
+                c.Parameters.Add("@Precio_Lista", SqlDbType.Money).Value = precio
+                Return Convert.ToInt32(c.ExecuteScalar())
+            End Using
+        End Using
+    End Function
+
+    ''' <summary>op=2 — actualiza el descuento de un cliente.</summary>
+    Public Function ActualizarDescuentoCliente(idProducto As Integer, idCliente As Integer, prodDesc As Boolean, descuento As Decimal, fhVencimiento As Date) As Boolean
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_ProductosCli", 2)
+                c.Parameters.Add("@Id_Producto", SqlDbType.Int).Value = idProducto
+                c.Parameters.Add("@Id_Cliente", SqlDbType.Int).Value = idCliente
+                c.Parameters.Add("@ProdDesc", SqlDbType.Bit).Value = prodDesc
+                c.Parameters.Add("@Descuento", SqlDbType.Decimal).Value = descuento
+                c.Parameters.Add("@Fh_Vencimiento", SqlDbType.DateTime).Value = fhVencimiento
+                Return Convert.ToInt32(c.ExecuteScalar()) > 0
+            End Using
+        End Using
+    End Function
+
+    ''' <summary>op=3 — borra el renglón de un cliente para el producto.</summary>
+    Public Function BorrarPrecioCliente(idProducto As Integer, idCliente As Integer) As Boolean
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_ProductosCli", 3)
+                c.Parameters.Add("@Id_Producto", SqlDbType.Int).Value = idProducto
+                c.Parameters.Add("@Id_Cliente", SqlDbType.Int).Value = idCliente
+                Return Convert.ToInt32(c.ExecuteScalar()) > 0
+            End Using
+        End Using
+    End Function
+
+    ''' <summary>op=4 — inserta el cliente en PROD_CLIENTE con el precio de venta del producto.</summary>
+    Public Function InsertarPrecioCliente(idProducto As Integer, idCliente As Integer) As Boolean
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_ProductosCli", 4)
+                c.Parameters.Add("@Id_Producto", SqlDbType.Int).Value = idProducto
+                c.Parameters.Add("@Id_Cliente", SqlDbType.Int).Value = idCliente
+                Return Convert.ToInt32(c.ExecuteScalar()) = 1
+            End Using
+        End Using
+    End Function
+
+    ''' <summary>op=5 — clientes que NO están en PROD_CLIENTE para el producto (búsqueda server-side).</summary>
+    Public Function ClientesDisponibles(idProducto As Integer, Optional q As String = Nothing, Optional limit As Integer = 50) As List(Of ClienteLista)
+        Dim l As New List(Of ClienteLista)
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_ProductosCli", 5)
+                c.Parameters.Add("@Id_Producto", SqlDbType.Int).Value = idProducto
+                c.Parameters.Add("@q", SqlDbType.VarChar, 200).Value = If(String.IsNullOrWhiteSpace(q), CObj(DBNull.Value), q.Trim())
+                c.Parameters.Add("@limit", SqlDbType.Int).Value = limit
+                Using rd = c.ExecuteReader()
+                    Dim cs = Cols(rd)
+                    While rd.Read()
+                        l.Add(New ClienteLista With {.Id_Cliente = IntOf(rd, cs, "Id_Cliente"), .N_Cliente = SOf(rd, cs, "N_Cliente"), .RFC = SOf(rd, cs, "RFC")})
+                    End While
+                End Using
+            End Using
+        End Using
+        Return l
+    End Function
+
+    ' ── PRECIOS POR PROVEEDOR / pestaña Proveedores (dbo.sp_ProductosPro @operacion) ──
+    ''' <summary>op=0 — precios de todos los proveedores para el producto (solo lectura).</summary>
+    Public Function ListarPreciosProveedor(idProducto As Integer) As List(Of PrecioProveedorProd)
+        Dim l As New List(Of PrecioProveedorProd)
+        Using con = NuevaConexion()
+            con.Open()
+            Using c = CmdSp(con, "sp_ProductosPro", 0)
+                c.Parameters.Add("@Id_Producto", SqlDbType.Int).Value = idProducto
+                Using rd = c.ExecuteReader()
+                    Dim cs = Cols(rd)
+                    While rd.Read()
+                        l.Add(New PrecioProveedorProd With {
+                            .Id_Proveedor = IntOf(rd, cs, "Id_Proveedor"), .N_Proveedor = SOf(rd, cs, "N_Proveedor"),
+                            .Cve_Proveedor = SOf(rd, cs, "Cve_Proveedor"), .Precio_Lista = DecOf(rd, cs, "Precio_Lista"),
+                            .Und_Venta = SOf(rd, cs, "Und_Venta"), .Plazo_Rep = IntOf(rd, cs, "Plazo_Rep"),
+                            .Fh_Actualizacion = DateOf(rd, cs, "Fh_Actualizacion", New Date(1900, 1, 1))})
+                    End While
+                End Using
+            End Using
+        End Using
+        Return l
     End Function
 
 End Module

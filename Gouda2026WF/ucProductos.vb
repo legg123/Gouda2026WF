@@ -1,10 +1,13 @@
+Imports System.ComponentModel
 Imports System.IO
 Imports Telerik.WinControls.UI
 
 ''' <summary>
-''' Módulo Catálogos → Productos (recurso 7). Réplica (fase B) de ProductosView.vue:
-''' pestañas "Datos del Producto" (CRUD + lookups Familia/Unidad/IVA/IEPS + flags +
-''' pedimento) e "Imagen" (PRODUCTOS_APP). CRUD vía sp_Productos / sp_ProductosImg.
+''' Módulo Catálogos → Productos (recurso 7). Réplica de ProductosView.vue con sus
+''' 4 pestañas: "Datos del Producto" (CRUD + lookups + flags + pedimento),
+''' "Imagen" (PRODUCTOS_APP: datos comerciales + ImagenCH/ImagenGR), "Clientes"
+''' (precios/descuentos por cliente, PROD_CLIENTE) y "Proveedores" (precios por
+''' proveedor, solo lectura). Prefiltro por familia + búsqueda server-side.
 ''' </summary>
 Public Class ucProductos
     Inherits ucModulo
@@ -27,31 +30,60 @@ Public Class ucProductos
 
     ' Imagen
     Private _app As ProductoApp
-    Private _imgPendiente As Byte()
-    Private _imgPag As RadPageViewPage
+    Private _imgPendCH, _imgPendGR As Byte()
+    Private _quitarCH, _quitarGR As Boolean
 
-    ' Controles
+    ' Pestañas
+    Private _pgImagen, _pgClientes, _pgProveedores As RadPageViewPage
+
+    ' Clientes (precios por cliente)
+    Private _pcFull As New List(Of PrecioClienteProd)
+    Private _pcSel As PrecioClienteProd
+    Private _pcCargadoPara As Integer = -1
+
+    ' Proveedores (precios por proveedor)
+    Private _ppFull As New List(Of PrecioProveedorProd)
+    Private _ppCargadoPara As Integer = -1
+
+    ' Controles armazón
     Private pv As RadPageView
     Private pnlEmpty, pnlLock As Panel
-    Private lblLock, lblBadge As Label
+    Private lblLock, lblBadge, lblEmpty As Label
     Private _chips As ChipsPermisos
     Private btnBuscar, btnNuevo, btnEditar, btnEliminar, btnGuardar, btnCancelar As RadButton
     Private txtFiltroFam As RadTextBox
     Private btnFiltroFam As RadButton
     Private lblFiltroFam As Label
 
-    Private txtCodigo, txtNombre As RadTextBox
+    ' Datos
+    Private txtId, txtClave, txtNombre As RadTextBox
     Private txtIdFamilia, txtIdUnidadInv, txtIdUnidadCosto, txtIdIvaVenta, txtIdIvaCompra, txtIdIeps As RadTextBox
     Private btnFamilia, btnUnidadInv, btnUnidadCosto, btnIvaVenta, btnIvaCompra, btnIeps As RadButton
     Private lblFamilia, lblUnidadInv, lblUnidadCosto, lblIvaVenta, lblIvaCompra, lblIeps As Label
-    Private txtPVenta, txtDescuento, txtPCompra, txtPeso, txtVarPeso As RadTextBox
-    Private chkAlmacenable, chkLotes, chkInactivo As RadCheckBox
+    Private txtPVenta, txtPCompra, txtPeso, txtVarPeso As RadTextBox
+    Private chkDescuento, chkInactivo, chkAlmacenable, chkLotes As RadCheckBox
     Private txtPedNumero, txtPedAduana As RadTextBox
     Private dtPedFecha As RadDateTimePicker
+    Private lblInfoDatos As Label
 
-    Private picImagen As PictureBox
+    ' Imagen
+    Private txtAppNombre, txtMarca, txtOrigen, txtPresentacion, txtTipo As RadTextBox
     Private txtCaract As RadTextBox
-    Private btnImgSel, btnImgGuardar, btnImgQuitar As RadButton
+    Private picCH, picGR As PictureBox
+    Private btnImgGrabar, btnChSel, btnChQuitar, btnGrSel, btnGrQuitar As RadButton
+
+    ' Clientes
+    Private gridPC As RadGridView
+    Private txtBuscarPC, txtMonto, txtDescPct As RadTextBox
+    Private chkEnPorcentaje, chkProdDesc As RadCheckBox
+    Private dtVigencia As RadDateTimePicker
+    Private lblClienteSel, lblMarcados As Label
+    Private btnMarcarTodos, btnAumentar, btnDisminuir, btnIgualar, btnGrabarPC As RadButton
+    Private btnInsertarCli, btnActualizarDesc, btnBorrarCli As RadButton
+
+    ' Proveedores
+    Private gridPP As RadGridView
+    Private txtBuscarPP As RadTextBox
 
     Public Sub New()
         BackColor = Color.FromArgb(245, 247, 250)
@@ -86,8 +118,9 @@ Public Class ucProductos
         ConstruirPaginas()
 
         pnlEmpty = New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White}
-        pnlEmpty.Controls.Add(New Label With {.Dock = DockStyle.Top, .Height = 90, .ForeColor = Color.Gray, .Font = New Font("Segoe UI", 11.0F),
-            .TextAlign = ContentAlignment.MiddleCenter, .Text = "Use Buscar para seleccionar un producto, o pulse Nuevo."})
+        lblEmpty = New Label With {.Dock = DockStyle.Top, .Height = 90, .ForeColor = Color.Gray, .Font = New Font("Segoe UI", 11.0F),
+            .TextAlign = ContentAlignment.MiddleCenter, .Text = "Seleccione una familia en el filtro, luego use Buscar o pulse Nuevo."}
+        pnlEmpty.Controls.Add(lblEmpty)
 
         pnlLock = New Panel With {.Dock = DockStyle.Top, .Height = 30, .BackColor = Color.FromArgb(255, 248, 225), .Visible = False}
         AddHandler pnlLock.Paint, Sub(s, e) e.Graphics.DrawLine(New Pen(Color.FromArgb(255, 204, 128)), 0, pnlLock.Height - 1, pnlLock.Width, pnlLock.Height - 1)
@@ -117,7 +150,7 @@ Public Class ucProductos
         btnFiltroFam = New RadButton With {.Text = "...", .Location = New Point(190, 4), .Size = New Size(34, 26)}
         AddHandler btnFiltroFam.Click, AddressOf OnFiltroFamilia
         bar.Controls.Add(btnFiltroFam)
-        lblFiltroFam = New Label With {.Location = New Point(232, 8), .Size = New Size(300, 20), .ForeColor = Navy, .Font = New Font("Segoe UI", 9.5F, FontStyle.Bold), .Text = "(Todas)"}
+        lblFiltroFam = New Label With {.Location = New Point(232, 8), .Size = New Size(300, 20), .ForeColor = Navy, .Font = New Font("Segoe UI", 9.5F, FontStyle.Bold), .Text = "(Ninguna)"}
         bar.Controls.Add(lblFiltroFam)
         Dim btnQuitar As New RadButton With {.Text = "Mostrar todas", .Location = New Point(540, 4), .Size = New Size(120, 26)}
         AddHandler btnQuitar.Click, AddressOf OnFiltroQuitar
@@ -144,97 +177,261 @@ Public Class ucProductos
     End Function
 
     Private Sub ConstruirPaginas()
-        ' Tab Datos
-        Dim p0 As New RadPageViewPage("Datos del Producto")
-        Dim g As New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White, .Padding = New Padding(20), .AutoScroll = True}
-        txtCodigo = Campo(g, "CÓDIGO *", 16, 10, 150)
-        txtNombre = Campo(g, "NOMBRE DEL PRODUCTO *", 180, 10, 470)
-
-        g.Controls.Add(Seccion("CLASIFICACIÓN", 64))
-        FilaLookup(g, "Familia", 88, txtIdFamilia, btnFamilia, lblFamilia, AddressOf OnBuscarFamilia)
-        FilaLookup(g, "Unidad Inv.", 120, txtIdUnidadInv, btnUnidadInv, lblUnidadInv, AddressOf OnBuscarUnidadInv)
-        FilaLookup(g, "Unidad Costo", 152, txtIdUnidadCosto, btnUnidadCosto, lblUnidadCosto, AddressOf OnBuscarUnidadCosto)
-        FilaLookup(g, "IVA Venta", 184, txtIdIvaVenta, btnIvaVenta, lblIvaVenta, AddressOf OnBuscarIvaVenta)
-        FilaLookup(g, "IVA Compra", 216, txtIdIvaCompra, btnIvaCompra, lblIvaCompra, AddressOf OnBuscarIvaCompra)
-        FilaLookup(g, "IEPS", 248, txtIdIeps, btnIeps, lblIeps, AddressOf OnBuscarIeps)
-
-        g.Controls.Add(Seccion("PRECIOS", 290))
-        txtPVenta = Campo(g, "PRECIO VENTA", 16, 314, 120)
-        txtDescuento = Campo(g, "DESCUENTO", 150, 314, 100)
-        txtPCompra = Campo(g, "PRECIO COMPRA", 264, 314, 120)
-
-        g.Controls.Add(Seccion("INVENTARIO", 366))
-        txtPeso = Campo(g, "PESO PROMEDIO", 16, 390, 120)
-        txtVarPeso = Campo(g, "VARIACIÓN PESO", 150, 390, 120)
-        chkAlmacenable = New RadCheckBox With {.Text = "Almacenable", .Location = New Point(290, 410)}
-        chkLotes = New RadCheckBox With {.Text = "Lotes del fabricante", .Location = New Point(410, 410)}
-        chkInactivo = New RadCheckBox With {.Text = "Inactivo", .Location = New Point(560, 410)}
-        g.Controls.AddRange({chkAlmacenable, chkLotes, chkInactivo})
-
-        g.Controls.Add(Seccion("PEDIMENTO", 448))
-        txtPedNumero = Campo(g, "NÚMERO", 16, 472, 150)
-        g.Controls.Add(Etiqueta("FECHA", 180, 472))
-        dtPedFecha = New RadDateTimePicker With {.Location = New Point(180, 490), .Width = 120, .Format = DateTimePickerFormat.Custom, .CustomFormat = "dd/MM/yyyy"}
-        g.Controls.Add(dtPedFecha)
-        txtPedAduana = Campo(g, "ADUANA", 316, 472, 150)
-
-        p0.Controls.Add(g)
-        pv.Pages.Add(p0)
-
-        ' Tab Imagen
-        _imgPag = New RadPageViewPage("Imagen")
-        Dim gi As New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White, .Padding = New Padding(20)}
-        picImagen = New PictureBox With {.Location = New Point(16, 16), .Size = New Size(280, 280), .SizeMode = PictureBoxSizeMode.Zoom,
-            .BorderStyle = BorderStyle.FixedSingle, .BackColor = Color.FromArgb(250, 251, 252)}
-        gi.Controls.Add(picImagen)
-        gi.Controls.Add(Etiqueta("CARACTERÍSTICAS", 316, 16))
-        txtCaract = New RadTextBox With {.Location = New Point(316, 36), .Size = New Size(360, 120), .Multiline = True, .Font = New Font("Segoe UI", 10.0F)}
-        Mayus.Registrar(txtCaract)
-        gi.Controls.Add(txtCaract)
-        btnImgSel = New RadButton With {.Text = "Seleccionar imagen", .Location = New Point(316, 172), .Size = New Size(170, 30)}
-        AddHandler btnImgSel.Click, AddressOf OnImgSeleccionar
-        btnImgGuardar = New RadButton With {.Text = "Guardar imagen y características", .ForeColor = VerdeC, .Location = New Point(316, 210), .Size = New Size(230, 30)}
-        AddHandler btnImgGuardar.Click, AddressOf OnImgGuardar
-        btnImgQuitar = New RadButton With {.Text = "Quitar imagen", .ForeColor = RojoC, .Location = New Point(316, 248), .Size = New Size(170, 30)}
-        AddHandler btnImgQuitar.Click, AddressOf OnImgQuitar
-        gi.Controls.AddRange({btnImgSel, btnImgGuardar, btnImgQuitar})
-        _imgPag.Controls.Add(gi)
-        pv.Pages.Add(_imgPag)
+        pv.Pages.Add(ConstruirTabDatos())
+        _pgImagen = ConstruirTabImagen() : pv.Pages.Add(_pgImagen)
+        _pgClientes = ConstruirTabClientes() : pv.Pages.Add(_pgClientes)
+        _pgProveedores = ConstruirTabProveedores() : pv.Pages.Add(_pgProveedores)
     End Sub
+
+    ' ════════════════ TAB DATOS ════════════════
+    Private Function ConstruirTabDatos() As RadPageViewPage
+        Dim p As New RadPageViewPage("Datos del Producto")
+        Dim g As New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White, .Padding = New Padding(16), .AutoScroll = True}
+
+        ' Identificación
+        EtiquetaEn(g, "Código (ID)", 16, 8)
+        txtId = New RadTextBox With {.Location = New Point(16, 26), .Size = New Size(100, 24), .ReadOnly = True, .Font = New Font("Segoe UI", 10.0F), .Text = "Auto"}
+        g.Controls.Add(txtId)
+        txtClave = CampoEn(g, "Clave *", 128, 8, 170) : txtClave.MaxLength = 10
+        txtNombre = CampoEn(g, "Nombre del Producto *", 310, 8, 430) : txtNombre.MaxLength = 100
+
+        ' Clasificación e Impuestos (2 columnas)
+        Dim grpClas As New RadGroupBox With {.Location = New Point(16, 64), .Size = New Size(740, 152), .HeaderText = "Clasificación e Impuestos"}
+        FilaLookupEn(grpClas, 12, 30, "Familia *", txtIdFamilia, btnFamilia, lblFamilia, AddressOf OnBuscarFamilia)
+        FilaLookupEn(grpClas, 12, 70, "Und. Inv. *", txtIdUnidadInv, btnUnidadInv, lblUnidadInv, AddressOf OnBuscarUnidadInv)
+        FilaLookupEn(grpClas, 12, 110, "Und. Compra", txtIdUnidadCosto, btnUnidadCosto, lblUnidadCosto, AddressOf OnBuscarUnidadCosto)
+        FilaLookupEn(grpClas, 380, 30, "IEPS", txtIdIeps, btnIeps, lblIeps, AddressOf OnBuscarIeps)
+        FilaLookupEn(grpClas, 380, 70, "IVA Compra *", txtIdIvaCompra, btnIvaCompra, lblIvaCompra, AddressOf OnBuscarIvaCompra)
+        FilaLookupEn(grpClas, 380, 110, "IVA Venta *", txtIdIvaVenta, btnIvaVenta, lblIvaVenta, AddressOf OnBuscarIvaVenta)
+        g.Controls.Add(grpClas)
+
+        ' Precios
+        Dim grpPrec As New RadGroupBox With {.Location = New Point(16, 224), .Size = New Size(740, 120), .HeaderText = "Precios"}
+        txtPCompra = CampoEn(grpPrec, "Precio Compra", 12, 26, 120) : txtPCompra.TextAlign = HorizontalAlignment.Right
+        txtPVenta = CampoEn(grpPrec, "Precio Venta", 142, 26, 120) : txtPVenta.TextAlign = HorizontalAlignment.Right
+        txtPeso = CampoEn(grpPrec, "Peso Promedio (kg)", 272, 26, 120) : txtPeso.TextAlign = HorizontalAlignment.Right
+        txtVarPeso = CampoEn(grpPrec, "% Var", 402, 26, 90) : txtVarPeso.TextAlign = HorizontalAlignment.Right
+        chkDescuento = New RadCheckBox With {.Text = "Descuento", .Location = New Point(12, 84)}
+        chkInactivo = New RadCheckBox With {.Text = "Desactivar", .Location = New Point(140, 84)}
+        chkAlmacenable = New RadCheckBox With {.Text = "Almacenable", .Location = New Point(290, 84)}
+        chkLotes = New RadCheckBox With {.Text = "Lotes del fabricante", .Location = New Point(450, 84)}
+        grpPrec.Controls.AddRange({chkDescuento, chkInactivo, chkAlmacenable, chkLotes})
+        g.Controls.Add(grpPrec)
+
+        ' Pedimento
+        Dim grpPed As New RadGroupBox With {.Location = New Point(16, 352), .Size = New Size(740, 90), .HeaderText = "Pedimento"}
+        txtPedNumero = CampoEn(grpPed, "Ped. Número", 12, 26, 200)
+        EtiquetaEn(grpPed, "Ped. Fecha", 224, 26)
+        dtPedFecha = New RadDateTimePicker With {.Location = New Point(224, 44), .Width = 150, .Format = DateTimePickerFormat.Custom, .CustomFormat = "dd/MM/yyyy"}
+        grpPed.Controls.Add(dtPedFecha)
+        txtPedAduana = CampoEn(grpPed, "Ped. Aduana", 388, 26, 330)
+        g.Controls.Add(grpPed)
+
+        ' Info bar
+        lblInfoDatos = New Label With {.Location = New Point(16, 450), .Size = New Size(740, 22), .ForeColor = Color.FromArgb(85, 85, 85),
+            .Font = New Font("Segoe UI", 8.5F), .TextAlign = ContentAlignment.MiddleLeft, .Visible = False}
+        g.Controls.Add(lblInfoDatos)
+
+        p.Controls.Add(g)
+        Return p
+    End Function
+
+    ' ════════════════ TAB IMAGEN ════════════════
+    Private Function ConstruirTabImagen() As RadPageViewPage
+        Dim p As New RadPageViewPage("Imagen")
+        Dim g As New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White, .Padding = New Padding(16), .AutoScroll = True}
+
+        g.Controls.Add(New Label With {.Text = "Información comercial e imágenes (PRODUCTOS_APP)", .Location = New Point(16, 10), .AutoSize = True,
+            .Font = New Font("Segoe UI", 9.5F, FontStyle.Bold), .ForeColor = Navy})
+        btnImgGrabar = New RadButton With {.Text = "Grabar", .ForeColor = VerdeC, .Location = New Point(620, 6), .Size = New Size(130, 30)}
+        AddHandler btnImgGrabar.Click, AddressOf OnImgGrabar
+        g.Controls.Add(btnImgGrabar)
+
+        txtAppNombre = CampoEn(g, "Nombre (App)", 16, 44, 360)
+        txtMarca = CampoEn(g, "Marca", 390, 44, 360)
+        txtOrigen = CampoEn(g, "Origen", 16, 94, 230)
+        txtPresentacion = CampoEn(g, "Presentación", 260, 94, 230)
+        txtTipo = CampoEn(g, "Tipo", 504, 94, 246)
+
+        EtiquetaEn(g, "Características", 16, 144)
+        txtCaract = New RadTextBox With {.Location = New Point(16, 162), .Size = New Size(734, 84), .Multiline = True, .Font = New Font("Segoe UI", 10.0F)}
+        Mayus.Registrar(txtCaract)
+        g.Controls.Add(txtCaract)
+
+        ' Imagen Chica
+        EtiquetaEn(g, "Imagen Chica (ImagenCH)", 16, 258)
+        picCH = New PictureBox With {.Location = New Point(16, 278), .Size = New Size(170, 170), .SizeMode = PictureBoxSizeMode.Zoom,
+            .BorderStyle = BorderStyle.FixedSingle, .BackColor = Color.FromArgb(250, 251, 252)}
+        g.Controls.Add(picCH)
+        btnChSel = New RadButton With {.Text = "Seleccionar", .Location = New Point(196, 278), .Size = New Size(120, 28)}
+        AddHandler btnChSel.Click, Sub() SeleccionarImagen(False)
+        btnChQuitar = New RadButton With {.Text = "Quitar", .ForeColor = RojoC, .Location = New Point(196, 312), .Size = New Size(120, 28)}
+        AddHandler btnChQuitar.Click, Sub() QuitarImagen(False)
+        g.Controls.AddRange({btnChSel, btnChQuitar})
+
+        ' Imagen Grande
+        EtiquetaEn(g, "Imagen Grande (ImagenGR)", 360, 258)
+        picGR = New PictureBox With {.Location = New Point(360, 278), .Size = New Size(220, 220), .SizeMode = PictureBoxSizeMode.Zoom,
+            .BorderStyle = BorderStyle.FixedSingle, .BackColor = Color.FromArgb(250, 251, 252)}
+        g.Controls.Add(picGR)
+        btnGrSel = New RadButton With {.Text = "Seleccionar", .Location = New Point(590, 278), .Size = New Size(120, 28)}
+        AddHandler btnGrSel.Click, Sub() SeleccionarImagen(True)
+        btnGrQuitar = New RadButton With {.Text = "Quitar", .ForeColor = RojoC, .Location = New Point(590, 312), .Size = New Size(120, 28)}
+        AddHandler btnGrQuitar.Click, Sub() QuitarImagen(True)
+        g.Controls.AddRange({btnGrSel, btnGrQuitar})
+
+        p.Controls.Add(g)
+        Return p
+    End Function
+
+    ' ════════════════ TAB CLIENTES ════════════════
+    Private Function ConstruirTabClientes() As RadPageViewPage
+        Dim p As New RadPageViewPage("Clientes")
+        Dim host As New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White}
+
+        Dim barra As New Panel With {.Dock = DockStyle.Top, .Height = 96, .BackColor = Color.FromArgb(248, 250, 252), .Padding = New Padding(10, 6, 10, 6)}
+        AddHandler barra.Paint, Sub(s, e) e.Graphics.DrawLine(Pens.Gainsboro, 0, barra.Height - 1, barra.Width, barra.Height - 1)
+
+        ' Fila 1 — Modificación de precios (filas marcadas)
+        barra.Controls.Add(New Label With {.Text = "Precio (marcados):", .Location = New Point(2, 10), .AutoSize = True, .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold), .ForeColor = Color.FromArgb(85, 85, 85)})
+        btnMarcarTodos = New RadButton With {.Text = "Marcar/Desmarcar todos", .Location = New Point(122, 6), .Size = New Size(170, 26)}
+        AddHandler btnMarcarTodos.Click, AddressOf OnMarcarTodos
+        chkEnPorcentaje = New RadCheckBox With {.Text = "En %", .Location = New Point(300, 10)}
+        txtMonto = New RadTextBox With {.Location = New Point(360, 8), .Size = New Size(70, 24), .TextAlign = HorizontalAlignment.Right, .Text = "0"}
+        btnAumentar = New RadButton With {.Text = "Aumentar", .ForeColor = VerdeC, .Location = New Point(438, 6), .Size = New Size(90, 26)}
+        AddHandler btnAumentar.Click, Sub() AplicarModPC(1)
+        btnDisminuir = New RadButton With {.Text = "Disminuir", .ForeColor = NaranjaC, .Location = New Point(532, 6), .Size = New Size(90, 26)}
+        AddHandler btnDisminuir.Click, Sub() AplicarModPC(-1)
+        btnIgualar = New RadButton With {.Text = "Igualar P. Venta", .Location = New Point(626, 6), .Size = New Size(120, 26)}
+        AddHandler btnIgualar.Click, AddressOf OnIgualarPVenta
+        btnGrabarPC = New RadButton With {.Text = "Grabar precios", .ForeColor = VerdeC, .Location = New Point(750, 6), .Size = New Size(120, 26)}
+        AddHandler btnGrabarPC.Click, AddressOf OnGrabarPreciosPC
+        lblMarcados = New Label With {.Location = New Point(878, 10), .Size = New Size(110, 20), .ForeColor = Navy, .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold), .Text = "0 marcados"}
+        barra.Controls.AddRange({btnMarcarTodos, chkEnPorcentaje, txtMonto, btnAumentar, btnDisminuir, btnIgualar, btnGrabarPC, lblMarcados})
+
+        ' Fila 2 — Descuento del cliente seleccionado
+        barra.Controls.Add(New Label With {.Text = "Descuento (selec.):", .Location = New Point(2, 60), .AutoSize = True, .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold), .ForeColor = Color.FromArgb(85, 85, 85)})
+        lblClienteSel = New Label With {.Location = New Point(122, 60), .Size = New Size(240, 20), .ForeColor = Navy, .Font = New Font("Segoe UI", 8.75F, FontStyle.Bold), .Text = "— (seleccione un renglón)"}
+        chkProdDesc = New RadCheckBox With {.Text = "Aplica", .Location = New Point(370, 60)}
+        barra.Controls.Add(New Label With {.Text = "%", .Location = New Point(440, 62), .AutoSize = True})
+        txtDescPct = New RadTextBox With {.Location = New Point(456, 58), .Size = New Size(60, 24), .TextAlign = HorizontalAlignment.Right, .Text = "0"}
+        dtVigencia = New RadDateTimePicker With {.Location = New Point(524, 58), .Width = 130, .Format = DateTimePickerFormat.Custom, .CustomFormat = "dd/MM/yyyy"}
+        btnInsertarCli = New RadButton With {.Text = "Insertar cliente...", .ForeColor = VerdeC, .Location = New Point(662, 58), .Size = New Size(140, 26)}
+        AddHandler btnInsertarCli.Click, AddressOf OnInsertarClientePC
+        btnActualizarDesc = New RadButton With {.Text = "Actualizar", .Location = New Point(806, 58), .Size = New Size(90, 26)}
+        AddHandler btnActualizarDesc.Click, AddressOf OnActualizarDescuentoPC
+        btnBorrarCli = New RadButton With {.Text = "Borrar", .ForeColor = RojoC, .Location = New Point(900, 58), .Size = New Size(80, 26)}
+        AddHandler btnBorrarCli.Click, AddressOf OnBorrarPC
+        barra.Controls.AddRange({lblClienteSel, chkProdDesc, txtDescPct, dtVigencia, btnInsertarCli, btnActualizarDesc, btnBorrarCli})
+
+        Dim busq As New Panel With {.Dock = DockStyle.Top, .Height = 38, .BackColor = Color.White, .Padding = New Padding(10, 6, 10, 6)}
+        busq.Controls.Add(New Label With {.Text = "Buscar:", .Location = New Point(2, 8), .AutoSize = True, .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold)})
+        txtBuscarPC = New RadTextBox With {.Location = New Point(58, 4), .Size = New Size(320, 24), .NullText = "Filtrar por cliente, clave, precio..."}
+        AddHandler txtBuscarPC.TextChanged, Sub() RebindPC()
+        busq.Controls.Add(txtBuscarPC)
+
+        gridPC = New RadGridView With {.Dock = DockStyle.Fill, .ReadOnly = False, .MultiSelect = False, .AutoGenerateColumns = False}
+        gridPC.ShowGroupPanel = False
+        gridPC.MasterTemplate.AllowAddNewRow = False
+        gridPC.MasterTemplate.ShowRowHeaderColumn = False
+        gridPC.SelectionMode = GridViewSelectionMode.FullRowSelect
+        Dim colChk As New GridViewCheckBoxColumn("Marcado") With {.HeaderText = "✓", .FieldName = "Marcado", .Width = 36, .MaxWidth = 36}
+        gridPC.Columns.Add(colChk)
+        gridPC.Columns.Add(ColTxt("Id_Cliente", "Id", 60, True))
+        gridPC.Columns.Add(ColTxt("N_Cliente", "Cliente", 0, True))
+        gridPC.Columns.Add(ColTxt("Cve_Cliente", "Clave", 80, True))
+        Dim colPre As New GridViewDecimalColumn("Precio_Lista") With {.HeaderText = "Precio", .FieldName = "Precio_Lista", .Width = 110, .ReadOnly = True, .FormatString = "{0:N2}", .TextAlignment = ContentAlignment.MiddleRight}
+        gridPC.Columns.Add(colPre)
+        gridPC.Columns.Add(ColTxt("Und_Venta", "Unidad", 150, True))
+        gridPC.Columns.Add(ColTxt("Plazo_Rep", "Plazo", 60, True))
+        Dim colAct As New GridViewDateTimeColumn("Fh_Actualizacion") With {.HeaderText = "Actualización", .FieldName = "Fh_Actualizacion", .Width = 110, .ReadOnly = True, .FormatString = "{0:dd/MM/yyyy}"}
+        gridPC.Columns.Add(colAct)
+        Dim colDesc As New GridViewDecimalColumn("Descuento") With {.HeaderText = "% Desc", .FieldName = "Descuento", .Width = 70, .ReadOnly = True, .FormatString = "{0:N2}", .TextAlignment = ContentAlignment.MiddleRight}
+        gridPC.Columns.Add(colDesc)
+        gridPC.Columns.Add(ColTxt("ProdDesc", "Desc", 50, True))
+        gridPC.AutoSizeColumnsMode = GridViewAutoSizeColumnsMode.Fill
+        AddHandler gridPC.CurrentRowChanged, AddressOf OnSelectPC
+        AddHandler gridPC.CellValueChanged, Sub() ActualizarMarcados()
+
+        host.Controls.Add(gridPC)
+        host.Controls.Add(busq)
+        host.Controls.Add(barra)
+        p.Controls.Add(host)
+        Return p
+    End Function
+
+    ' ════════════════ TAB PROVEEDORES ════════════════
+    Private Function ConstruirTabProveedores() As RadPageViewPage
+        Dim p As New RadPageViewPage("Proveedores")
+        Dim host As New Panel With {.Dock = DockStyle.Fill, .BackColor = Color.White}
+
+        Dim busq As New Panel With {.Dock = DockStyle.Top, .Height = 40, .BackColor = Color.FromArgb(248, 250, 252), .Padding = New Padding(10, 7, 10, 7)}
+        AddHandler busq.Paint, Sub(s, e) e.Graphics.DrawLine(Pens.Gainsboro, 0, busq.Height - 1, busq.Width, busq.Height - 1)
+        busq.Controls.Add(New Label With {.Text = "Precios por proveedor (solo lectura) — Buscar:", .Location = New Point(2, 9), .AutoSize = True, .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold), .ForeColor = Color.FromArgb(85, 85, 85)})
+        txtBuscarPP = New RadTextBox With {.Location = New Point(286, 6), .Size = New Size(320, 24), .NullText = "Filtrar por proveedor, clave, precio..."}
+        AddHandler txtBuscarPP.TextChanged, Sub() RebindPP()
+        busq.Controls.Add(txtBuscarPP)
+
+        gridPP = New RadGridView With {.Dock = DockStyle.Fill, .ReadOnly = True, .MultiSelect = False, .AutoGenerateColumns = False}
+        gridPP.ShowGroupPanel = False
+        gridPP.MasterTemplate.AllowAddNewRow = False
+        gridPP.MasterTemplate.ShowRowHeaderColumn = False
+        gridPP.SelectionMode = GridViewSelectionMode.FullRowSelect
+        gridPP.Columns.Add(ColTxt("Id_Proveedor", "Código", 90, True))
+        gridPP.Columns.Add(ColTxt("N_Proveedor", "Nombre", 0, True))
+        gridPP.Columns.Add(ColTxt("Cve_Proveedor", "Cve. Proveedor", 130, True))
+        Dim colPre As New GridViewDecimalColumn("Precio_Lista") With {.HeaderText = "Precio", .FieldName = "Precio_Lista", .Width = 120, .FormatString = "{0:N2}", .TextAlignment = ContentAlignment.MiddleRight}
+        gridPP.Columns.Add(colPre)
+        gridPP.Columns.Add(ColTxt("Und_Venta", "Und. Venta", 160, True))
+        gridPP.Columns.Add(ColTxt("Plazo_Rep", "Plazo Rep.", 90, True))
+        Dim colF As New GridViewDateTimeColumn("Fh_Actualizacion") With {.HeaderText = "Fecha Mod.", .FieldName = "Fh_Actualizacion", .Width = 110, .FormatString = "{0:dd/MM/yyyy}"}
+        gridPP.Columns.Add(colF)
+        gridPP.AutoSizeColumnsMode = GridViewAutoSizeColumnsMode.Fill
+
+        host.Controls.Add(gridPP)
+        host.Controls.Add(busq)
+        p.Controls.Add(host)
+        Return p
+    End Function
 
     ' ── Helpers de layout ────────────────────────────────────────────
     Private Function Etiqueta(t As String, x As Integer, y As Integer) As Label
         Return New Label With {.Text = t, .Location = New Point(x, y), .AutoSize = True, .Font = New Font("Segoe UI", 7.75F, FontStyle.Bold), .ForeColor = Color.FromArgb(85, 85, 85)}
     End Function
-    Private Function Seccion(t As String, y As Integer) As Label
-        Return New Label With {.Text = t, .Location = New Point(16, y), .AutoSize = True, .Font = New Font("Segoe UI", 9.0F, FontStyle.Bold), .ForeColor = Navy}
-    End Function
-    Private Function Campo(host As Panel, texto As String, x As Integer, y As Integer, w As Integer) As RadTextBox
+    Private Sub EtiquetaEn(host As Control, t As String, x As Integer, y As Integer)
+        host.Controls.Add(Etiqueta(t, x, y))
+    End Sub
+    Private Function CampoEn(host As Control, texto As String, x As Integer, y As Integer, w As Integer) As RadTextBox
         host.Controls.Add(Etiqueta(texto, x, y))
         Dim t As New RadTextBox With {.Location = New Point(x, y + 18), .Size = New Size(w, 24), .Font = New Font("Segoe UI", 10.0F)}
         Mayus.Registrar(t)
         host.Controls.Add(t)
         Return t
     End Function
-    Private Sub FilaLookup(host As Panel, etiqueta As String, y As Integer, ByRef txtId As RadTextBox, ByRef btn As RadButton, ByRef lblName As Label, handler As EventHandler)
-        host.Controls.Add(New Label With {.Text = etiqueta, .Location = New Point(16, y + 3), .Size = New Size(90, 18), .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold), .ForeColor = Color.FromArgb(85, 85, 85)})
-        txtId = New RadTextBox With {.Location = New Point(110, y), .Size = New Size(60, 24), .ReadOnly = True, .Font = New Font("Segoe UI", 10.0F)}
-        host.Controls.Add(txtId)
-        btn = New RadButton With {.Text = "...", .Location = New Point(176, y), .Size = New Size(34, 26)}
+    Private Sub FilaLookupEn(host As Control, x As Integer, y As Integer, texto As String, ByRef txtIdRef As RadTextBox, ByRef btn As RadButton, ByRef lblName As Label, handler As EventHandler)
+        host.Controls.Add(New Label With {.Text = texto, .Location = New Point(x, y + 3), .Size = New Size(84, 18), .Font = New Font("Segoe UI", 8.25F, FontStyle.Bold), .ForeColor = Color.FromArgb(85, 85, 85)})
+        txtIdRef = New RadTextBox With {.Location = New Point(x + 86, y), .Size = New Size(46, 24), .ReadOnly = True, .Font = New Font("Segoe UI", 9.5F)}
+        host.Controls.Add(txtIdRef)
+        btn = New RadButton With {.Text = "...", .Location = New Point(x + 134, y), .Size = New Size(30, 26)}
         AddHandler btn.Click, handler
         host.Controls.Add(btn)
-        lblName = New Label With {.Location = New Point(216, y + 3), .Size = New Size(440, 20), .ForeColor = Navy, .Font = New Font("Segoe UI", 9.5F, FontStyle.Bold), .Text = "—"}
+        lblName = New Label With {.Location = New Point(x + 168, y + 3), .Size = New Size(192, 20), .ForeColor = Navy, .Font = New Font("Segoe UI", 8.75F, FontStyle.Bold), .Text = "—"}
         host.Controls.Add(lblName)
     End Sub
+    Private Function ColTxt(field As String, header As String, w As Integer, ro As Boolean) As GridViewTextBoxColumn
+        Dim c As New GridViewTextBoxColumn(field) With {.HeaderText = header, .FieldName = field, .ReadOnly = ro}
+        If w > 0 Then c.Width = w : c.MinWidth = Math.Min(w, 60)
+        Return c
+    End Function
 
-    ' ── Datos ────────────────────────────────────────────────────────
+    ' ── Catálogos / resolución de nombres ────────────────────────────
     Private Sub CargarCatalogos()
         Try
             Cursor = Cursors.WaitCursor
             _ivas = Admin_SafeIva()
             _iepsList = Admin_SafeIeps()
             _unidades = ListarUnidades()
-            Estado("Use Buscar para seleccionar un producto, o pulse Nuevo.")
+            Estado("Seleccione una familia en el filtro, luego use Buscar o pulse Nuevo.")
         Catch ex As Exception
             MessageBox.Show("Error al cargar catálogos: " & ex.Message, "Productos", MessageBoxButtons.OK, MessageBoxIcon.Error)
         Finally
@@ -262,16 +459,19 @@ Public Class ucProductos
         Return If(v IsNot Nothing, v.N_IEPS, "—")
     End Function
 
+    ' ── Carga / volcado ──────────────────────────────────────────────
     Private Sub CargarProducto(id As Integer)
         Try
             Cursor = Cursors.WaitCursor
             _prod = ObtenerProducto(id)
             If _prod Is Nothing Then Estado("Producto no encontrado.") : Return
             _editando = False : _esNuevo = False
-            _app = Nothing : _imgPendiente = Nothing
+            _app = Nothing : _imgPendCH = Nothing : _imgPendGR = Nothing : _quitarCH = False : _quitarGR = False
+            _pcCargadoPara = -1 : _ppCargadoPara = -1
             SeleccionarRegistro(_prod.Id_Producto)
             VolcarFormulario()
             ActualizarUi()
+            RecargarTabActiva()
             Estado($"Producto: {_prod.C_Producto} — {_prod.N_Producto}")
         Catch ex As Exception
             MessageBox.Show("Error al cargar el producto: " & ex.Message, "Productos", MessageBoxButtons.OK, MessageBoxIcon.Error)
@@ -281,39 +481,55 @@ Public Class ucProductos
     End Sub
 
     Private Sub VolcarFormulario()
-        txtCodigo.Text = _prod.C_Producto : txtNombre.Text = _prod.N_Producto
+        txtId.Text = _prod.Id_Producto.ToString()
+        txtClave.Text = _prod.C_Producto : txtNombre.Text = _prod.N_Producto
         txtIdFamilia.Text = _prod.Id_Familia.ToString() : lblFamilia.Text = If(_prod.N_Familia = "", "—", _prod.N_Familia)
         txtIdUnidadInv.Text = _prod.Id_Unidad_Inv.ToString() : lblUnidadInv.Text = NombreUnidad(_prod.Id_Unidad_Inv)
-        txtIdUnidadCosto.Text = _prod.Id_Unidad_Costo.ToString() : lblUnidadCosto.Text = NombreUnidad(_prod.Id_Unidad_Costo)
+        txtIdUnidadCosto.Text = _prod.Id_Unidad_Costo.ToString() : lblUnidadCosto.Text = If(_prod.Id_Unidad_Costo > 0, NombreUnidad(_prod.Id_Unidad_Costo), "— (misma que inv.)")
         txtIdIvaVenta.Text = _prod.Id_IvaVenta.ToString() : lblIvaVenta.Text = If(_prod.N_IvaVenta = "", NombreIva(_prod.Id_IvaVenta), _prod.N_IvaVenta)
         txtIdIvaCompra.Text = _prod.Id_IvaCompra.ToString() : lblIvaCompra.Text = NombreIva(_prod.Id_IvaCompra)
         txtIdIeps.Text = _prod.Id_IEPS.ToString() : lblIeps.Text = If(_prod.Id_IEPS > 0, NombreIeps(_prod.Id_IEPS), "—")
-        txtPVenta.Text = _prod.PrecioVenta.ToString("0.####") : txtDescuento.Text = _prod.Descuento.ToString("0.####") : txtPCompra.Text = _prod.PrecioCompra.ToString("0.####")
+        txtPVenta.Text = _prod.PrecioVenta.ToString("0.####") : txtPCompra.Text = _prod.PrecioCompra.ToString("0.####")
         txtPeso.Text = _prod.PesoProm.ToString("0.####") : txtVarPeso.Text = _prod.VarPeso.ToString("0.####")
-        chkAlmacenable.Checked = _prod.Almacenable : chkLotes.Checked = _prod.LotesInv : chkInactivo.Checked = _prod.DesActivo
+        chkDescuento.Checked = _prod.Descuento <> 0
+        chkInactivo.Checked = _prod.DesActivo : chkAlmacenable.Checked = _prod.Almacenable : chkLotes.Checked = _prod.LotesInv
         txtPedNumero.Text = _prod.Ped_Numero
         dtPedFecha.Value = If(_prod.Ped_Fecha < New Date(1901, 1, 1), Date.Today, _prod.Ped_Fecha)
         txtPedAduana.Text = _prod.Ped_Aduana
+        ActualizarInfoBar()
+    End Sub
+
+    Private Sub ActualizarInfoBar()
+        If _prod Is Nothing OrElse _editando Then lblInfoDatos.Visible = False : Return
+        Dim estado = If(_prod.DesActivo, "Inactivo", "Activo")
+        lblInfoDatos.Text = $"ID: {_prod.Id_Producto}    |    Clave: {_prod.C_Producto}    |    Familia: {If(_prod.N_Familia = "", lblFamilia.Text, _prod.N_Familia)}    |    P. Venta: ${_prod.PrecioVenta:N2}    |    {estado}"
+        lblInfoDatos.ForeColor = If(_prod.DesActivo, RojoC, Color.FromArgb(46, 125, 50))
+        lblInfoDatos.Visible = True
     End Sub
 
     Private Sub LimpiarFormulario()
-        For Each t In {txtCodigo, txtNombre, txtPVenta, txtDescuento, txtPCompra, txtPeso, txtVarPeso}
+        txtId.Text = "Auto"
+        For Each t In {txtClave, txtNombre, txtPVenta, txtPCompra, txtPeso, txtVarPeso}
             t.Text = ""
         Next
         For Each pair In {(txtIdFamilia, lblFamilia), (txtIdUnidadInv, lblUnidadInv), (txtIdUnidadCosto, lblUnidadCosto),
                           (txtIdIvaVenta, lblIvaVenta), (txtIdIvaCompra, lblIvaCompra), (txtIdIeps, lblIeps)}
             pair.Item1.Text = "0" : pair.Item2.Text = "—"
         Next
-        chkAlmacenable.Checked = True : chkLotes.Checked = True : chkInactivo.Checked = False
+        ' Si hay familia prefiltrada, precargarla
+        If _filtroFamiliaId > 0 Then txtIdFamilia.Text = _filtroFamiliaId.ToString() : lblFamilia.Text = lblFiltroFam.Text
+        chkDescuento.Checked = False : chkInactivo.Checked = False
+        chkAlmacenable.Checked = True : chkLotes.Checked = True
         txtPedNumero.Text = "S/N" : dtPedFecha.Value = Date.Today : txtPedAduana.Text = "S/A"
+        lblInfoDatos.Visible = False
     End Sub
 
     Private Function VolcarA() As Producto
         Dim p As New Producto With {
-            .C_Producto = txtCodigo.Text.Trim(), .N_Producto = txtNombre.Text.Trim(),
+            .C_Producto = txtClave.Text.Trim(), .N_Producto = txtNombre.Text.Trim(),
             .Id_Familia = ParseInt(txtIdFamilia.Text), .Id_Unidad_Inv = ParseInt(txtIdUnidadInv.Text), .Id_Unidad_Costo = ParseInt(txtIdUnidadCosto.Text),
             .Id_IvaVenta = ParseInt(txtIdIvaVenta.Text), .Id_IvaCompra = ParseInt(txtIdIvaCompra.Text), .Id_IEPS = ParseInt(txtIdIeps.Text),
-            .PrecioVenta = ParseDec(txtPVenta.Text), .Descuento = ParseDec(txtDescuento.Text), .PrecioCompra = ParseDec(txtPCompra.Text),
+            .PrecioVenta = ParseDec(txtPVenta.Text), .Descuento = If(chkDescuento.Checked, 1D, 0D), .PrecioCompra = ParseDec(txtPCompra.Text),
             .PesoProm = ParseDec(txtPeso.Text), .VarPeso = ParseDec(txtVarPeso.Text),
             .Almacenable = chkAlmacenable.Checked, .LotesInv = chkLotes.Checked, .DesActivo = chkInactivo.Checked,
             .Ped_Numero = If(txtPedNumero.Text.Trim() = "", "S/N", txtPedNumero.Text.Trim()), .Ped_Fecha = dtPedFecha.Value.Date,
@@ -329,9 +545,8 @@ Public Class ucProductos
         Dim v As Decimal : Decimal.TryParse(s, v) : Return v
     End Function
 
-    ' ── Acciones ─────────────────────────────────────────────────────
+    ' ── Acciones CRUD ────────────────────────────────────────────────
     Private Sub OnBuscar(sender As Object, e As EventArgs)
-        ' Búsqueda server-side limitada a la familia del prefiltro (0 = todas), con límite.
         Using dlg As New frmLookupProductos(_filtroFamiliaId, lblFiltroFam.Text, If(_prod IsNot Nothing, _prod.Id_Producto, 0))
             If dlg.ShowDialog(Me) = DialogResult.OK AndAlso dlg.Seleccion IsNot Nothing Then
                 CargarProducto(dlg.Seleccion.Id_Producto)
@@ -352,17 +567,17 @@ Public Class ucProductos
     End Sub
 
     Private Sub OnFiltroQuitar(sender As Object, e As EventArgs)
-        _filtroFamiliaId = 0 : txtFiltroFam.Text = "0" : lblFiltroFam.Text = "(Todas)"
+        _filtroFamiliaId = 0 : txtFiltroFam.Text = "0" : lblFiltroFam.Text = "(Ninguna)"
     End Sub
 
     Private Sub OnNuevo(sender As Object, e As EventArgs)
         If Not _perm.Insert Then MsgPermiso("INSERT") : Return
-        _prod = Nothing : _app = Nothing : _imgPendiente = Nothing
+        _prod = Nothing : _app = Nothing : _imgPendCH = Nothing : _imgPendGR = Nothing
         _editando = True : _esNuevo = True
         LimpiarFormulario()
         ActualizarUi()
         pv.SelectedPage = pv.Pages(0)
-        txtCodigo.Focus()
+        txtClave.Focus()
     End Sub
 
     Private Sub OnEditar(sender As Object, e As EventArgs)
@@ -379,12 +594,12 @@ Public Class ucProductos
     End Sub
 
     Private Sub OnGuardar(sender As Object, e As EventArgs)
-        If txtCodigo.Text.Trim() = "" OrElse txtNombre.Text.Trim() = "" Then
-            MessageBox.Show("Código y nombre son requeridos.", "Productos", MessageBoxButtons.OK, MessageBoxIcon.Warning) : Return
+        If txtClave.Text.Trim() = "" OrElse txtNombre.Text.Trim() = "" Then
+            MessageBox.Show("Clave y nombre son requeridos.", "Productos", MessageBoxButtons.OK, MessageBoxIcon.Warning) : Return
         End If
         Dim p = VolcarA()
-        If p.Id_Familia <= 0 OrElse p.Id_Unidad_Inv <= 0 OrElse p.Id_IvaVenta <= 0 Then
-            MessageBox.Show("Familia, Unidad de Inventario e IVA de Venta son requeridos.", "Productos", MessageBoxButtons.OK, MessageBoxIcon.Warning) : Return
+        If p.Id_Familia <= 0 OrElse p.Id_Unidad_Inv <= 0 OrElse p.Id_IvaVenta <= 0 OrElse p.Id_IvaCompra <= 0 Then
+            MessageBox.Show("Familia, Unidad de Inventario, IVA de Compra e IVA de Venta son requeridos.", "Productos", MessageBoxButtons.OK, MessageBoxIcon.Warning) : Return
         End If
         Try
             Cursor = Cursors.WaitCursor
@@ -421,7 +636,7 @@ Public Class ucProductos
         End Try
     End Sub
 
-    ' ── Lookups ──────────────────────────────────────────────────────
+    ' ── Lookups Datos ────────────────────────────────────────────────
     Private Sub OnBuscarFamilia(sender As Object, e As EventArgs)
         Using dlg As New frmLookup("Seleccionar familia", ListarFamilias(), {("Id_Familia", "#", 60), ("N_Familia", "Familia", 0)}, "Id_Familia", ParseInt(txtIdFamilia.Text))
             If dlg.ShowDialog(Me) = DialogResult.OK Then
@@ -436,11 +651,11 @@ Public Class ucProductos
     Private Sub OnBuscarUnidadCosto(sender As Object, e As EventArgs)
         SeleccionarUnidad(txtIdUnidadCosto, lblUnidadCosto)
     End Sub
-    Private Sub SeleccionarUnidad(txtId As RadTextBox, lblName As Label)
-        Using dlg As New frmLookup("Seleccionar unidad", _unidades, {("Id_Unidad", "#", 60), ("N_UnidadAbr", "Abrev.", 90), ("N_Unidad", "Nombre", 0)}, "Id_Unidad", ParseInt(txtId.Text))
+    Private Sub SeleccionarUnidad(txtRef As RadTextBox, lblName As Label)
+        Using dlg As New frmLookup("Seleccionar unidad", _unidades, {("Id_Unidad", "#", 60), ("N_UnidadAbr", "Abrev.", 90), ("N_Unidad", "Nombre", 0)}, "Id_Unidad", ParseInt(txtRef.Text))
             If dlg.ShowDialog(Me) = DialogResult.OK Then
                 Dim u = TryCast(dlg.Seleccion, Unidad)
-                If u IsNot Nothing Then txtId.Text = u.Id_Unidad.ToString() : lblName.Text = $"{u.N_UnidadAbr} — {u.N_Unidad}"
+                If u IsNot Nothing Then txtRef.Text = u.Id_Unidad.ToString() : lblName.Text = $"{u.N_UnidadAbr} — {u.N_Unidad}"
             End If
         End Using
     End Sub
@@ -450,11 +665,11 @@ Public Class ucProductos
     Private Sub OnBuscarIvaCompra(sender As Object, e As EventArgs)
         SeleccionarIva(txtIdIvaCompra, lblIvaCompra)
     End Sub
-    Private Sub SeleccionarIva(txtId As RadTextBox, lblName As Label)
-        Using dlg As New frmLookup("Seleccionar IVA", _ivas, {("Id_Iva", "#", 60), ("N_Iva", "IVA", 0)}, "Id_Iva", ParseInt(txtId.Text))
+    Private Sub SeleccionarIva(txtRef As RadTextBox, lblName As Label)
+        Using dlg As New frmLookup("Seleccionar IVA", _ivas, {("Id_Iva", "#", 60), ("N_Iva", "IVA", 0)}, "Id_Iva", ParseInt(txtRef.Text))
             If dlg.ShowDialog(Me) = DialogResult.OK Then
                 Dim v = TryCast(dlg.Seleccion, TablaIva)
-                If v IsNot Nothing Then txtId.Text = v.Id_Iva.ToString() : lblName.Text = v.N_Iva
+                If v IsNot Nothing Then txtRef.Text = v.Id_Iva.ToString() : lblName.Text = v.N_Iva
             End If
         End Using
     End Sub
@@ -467,35 +682,53 @@ Public Class ucProductos
         End Using
     End Sub
 
-    ' ── Imagen ───────────────────────────────────────────────────────
+    ' ── Cambio de pestaña ────────────────────────────────────────────
     Private Sub Pv_SelectedPageChanged(sender As Object, e As EventArgs)
-        If pv.SelectedPage Is _imgPag AndAlso _prod IsNot Nothing AndAlso Not _esNuevo Then CargarImagen()
+        RecargarTabActiva()
     End Sub
 
+    Private Sub RecargarTabActiva()
+        If _prod Is Nothing OrElse _esNuevo Then Return
+        If pv.SelectedPage Is _pgImagen Then
+            CargarImagen()
+        ElseIf pv.SelectedPage Is _pgClientes AndAlso _pcCargadoPara <> _prod.Id_Producto Then
+            CargarPreciosCliente()
+        ElseIf pv.SelectedPage Is _pgProveedores AndAlso _ppCargadoPara <> _prod.Id_Producto Then
+            CargarPreciosProveedor()
+        End If
+    End Sub
+
+    ' ── Imagen ───────────────────────────────────────────────────────
     Private Sub CargarImagen()
         Try
             _app = ObtenerProductoApp(_prod.Id_Producto)
-            _imgPendiente = Nothing
+            _imgPendCH = Nothing : _imgPendGR = Nothing : _quitarCH = False : _quitarGR = False
+            txtAppNombre.Text = If(_app IsNot Nothing AndAlso _app.N_Producto <> "", _app.N_Producto, _prod.N_Producto)
+            txtMarca.Text = If(_app IsNot Nothing, _app.Marca, "")
+            txtOrigen.Text = If(_app IsNot Nothing, _app.Origen, "")
+            txtPresentacion.Text = If(_app IsNot Nothing, _app.Presentacion, "")
+            txtTipo.Text = If(_app IsNot Nothing, _app.Tipo, "")
             txtCaract.Text = If(_app IsNot Nothing, _app.Caracteristicas, "")
-            MostrarImagen(If(_app IsNot Nothing, _app.ImagenGR, Nothing))
+            MostrarImagen(picCH, If(_app IsNot Nothing, _app.ImagenCH, Nothing))
+            MostrarImagen(picGR, If(_app IsNot Nothing, _app.ImagenGR, Nothing))
         Catch
-            picImagen.Image = Nothing
+            picCH.Image = Nothing : picGR.Image = Nothing
         End Try
     End Sub
 
-    Private Sub MostrarImagen(bytes As Byte())
-        picImagen.Image = Nothing
+    Private Sub MostrarImagen(pic As PictureBox, bytes As Byte())
+        pic.Image = Nothing
         If bytes IsNot Nothing AndAlso bytes.Length > 0 Then
             Try
                 Using ms As New MemoryStream(bytes)
-                    picImagen.Image = New Bitmap(ms)
+                    pic.Image = New Bitmap(ms)
                 End Using
             Catch
             End Try
         End If
     End Sub
 
-    Private Sub OnImgSeleccionar(sender As Object, e As EventArgs)
+    Private Sub SeleccionarImagen(grande As Boolean)
         If _prod Is Nothing OrElse Not _perm.Write Then MsgPermiso("WRITE") : Return
         Using ofd As New OpenFileDialog With {.Title = "Seleccionar imagen", .Filter = "Imágenes|*.jpg;*.jpeg;*.png;*.bmp;*.gif"}
             If ofd.ShowDialog(Me) = DialogResult.OK Then
@@ -503,53 +736,223 @@ Public Class ucProductos
                 If bytes.Length > 2 * 1024 * 1024 Then
                     MessageBox.Show("La imagen no debe superar 2 MB.", "Imagen", MessageBoxButtons.OK, MessageBoxIcon.Warning) : Return
                 End If
-                _imgPendiente = bytes
-                MostrarImagen(bytes)
-                Estado($"Imagen seleccionada ({bytes.Length \ 1024} KB). Pulse Guardar.")
+                If grande Then
+                    _imgPendGR = bytes : _quitarGR = False : MostrarImagen(picGR, bytes)
+                Else
+                    _imgPendCH = bytes : _quitarCH = False : MostrarImagen(picCH, bytes)
+                End If
+                Estado($"Imagen seleccionada ({bytes.Length \ 1024} KB). Pulse Grabar.")
             End If
         End Using
     End Sub
 
-    Private Sub OnImgGuardar(sender As Object, e As EventArgs)
+    Private Sub QuitarImagen(grande As Boolean)
+        If _prod Is Nothing Then Return
+        If grande Then
+            _imgPendGR = Nothing : _quitarGR = True : picGR.Image = Nothing
+        Else
+            _imgPendCH = Nothing : _quitarCH = True : picCH.Image = Nothing
+        End If
+        Estado("Imagen marcada para quitar. Pulse Grabar para confirmar.")
+    End Sub
+
+    Private Sub OnImgGrabar(sender As Object, e As EventArgs)
         If _prod Is Nothing Then Return
         If Not _perm.Write Then MsgPermiso("WRITE") : Return
+        Dim ch As Byte() = If(_imgPendCH IsNot Nothing, _imgPendCH, If(_quitarCH, Nothing, If(_app IsNot Nothing, _app.ImagenCH, Nothing)))
+        Dim gr As Byte() = If(_imgPendGR IsNot Nothing, _imgPendGR, If(_quitarGR, Nothing, If(_app IsNot Nothing, _app.ImagenGR, Nothing)))
         Dim app As New ProductoApp With {
-            .Id_Producto = _prod.Id_Producto, .N_Producto = _prod.N_Producto, .Caracteristicas = txtCaract.Text.Trim(),
-            .Origen = If(_app IsNot Nothing, _app.Origen, ""), .Presentacion = If(_app IsNot Nothing, _app.Presentacion, ""),
-            .Tipo = If(_app IsNot Nothing, _app.Tipo, ""), .Marca = If(_app IsNot Nothing, _app.Marca, ""),
-            .ImagenCH = If(_imgPendiente IsNot Nothing, _imgPendiente, If(_app IsNot Nothing, _app.ImagenCH, Nothing)),
-            .ImagenGR = If(_imgPendiente IsNot Nothing, _imgPendiente, If(_app IsNot Nothing, _app.ImagenGR, Nothing))}
+            .Id_Producto = _prod.Id_Producto, .N_Producto = txtAppNombre.Text.Trim(),
+            .Marca = txtMarca.Text.Trim(), .Origen = txtOrigen.Text.Trim(), .Presentacion = txtPresentacion.Text.Trim(),
+            .Tipo = txtTipo.Text.Trim(), .Caracteristicas = txtCaract.Text.Trim(), .ImagenCH = ch, .ImagenGR = gr}
         Try
             Cursor = Cursors.WaitCursor
             GuardarProductoApp(app)
             CargarImagen()
-            Estado("Imagen y características guardadas.")
+            Estado("Información e imágenes guardadas.")
         Catch ex As Exception
-            MessageBox.Show("Error al guardar la imagen: " & ex.Message, "Imagen", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            MessageBox.Show("Error al guardar: " & ex.Message, "Imagen", MessageBoxButtons.OK, MessageBoxIcon.Error)
         Finally
             Cursor = Cursors.Default
         End Try
     End Sub
 
-    Private Sub OnImgQuitar(sender As Object, e As EventArgs)
-        If _prod Is Nothing Then Return
-        If _imgPendiente IsNot Nothing Then
-            _imgPendiente = Nothing : MostrarImagen(If(_app IsNot Nothing, _app.ImagenGR, Nothing)) : Estado("Selección descartada.") : Return
-        End If
-        If Not _perm.Write Then MsgPermiso("WRITE") : Return
-        If MessageBox.Show("¿Quitar la imagen del producto?", "Imagen", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then Return
-        Dim app As New ProductoApp With {.Id_Producto = _prod.Id_Producto, .N_Producto = _prod.N_Producto,
-            .Caracteristicas = txtCaract.Text.Trim(), .ImagenCH = Nothing, .ImagenGR = Nothing}
+    ' ── Clientes (precios por cliente) ───────────────────────────────
+    Private Function PuedeGestionarPC() As Boolean
+        Return _prod IsNot Nothing AndAlso Not _esNuevo AndAlso _perm.Write AndAlso Not _bloqueo.Bloqueado
+    End Function
+
+    Private Sub CargarPreciosCliente()
         Try
             Cursor = Cursors.WaitCursor
-            GuardarProductoApp(app)
-            CargarImagen()
-            Estado("Imagen eliminada.")
+            _pcFull = ListarPreciosCliente(_prod.Id_Producto)
+            _pcCargadoPara = _prod.Id_Producto
+            _pcSel = Nothing
+            txtBuscarPC.Text = ""
+            RebindPC()
+            ActualizarMarcados()
+            lblClienteSel.Text = "— (seleccione un renglón)"
         Catch ex As Exception
-            MessageBox.Show("Error al quitar la imagen: " & ex.Message, "Imagen", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            Estado("Error al cargar precios por cliente: " & ex.Message)
         Finally
             Cursor = Cursors.Default
         End Try
+    End Sub
+
+    Private Sub RebindPC()
+        Dim q = txtBuscarPC.Text.Trim().ToLowerInvariant()
+        Dim datos = _pcFull
+        If q <> "" Then
+            datos = _pcFull.Where(Function(r) PcSearch(r).Contains(q)).ToList()
+        End If
+        gridPC.DataSource = Nothing
+        gridPC.DataSource = New BindingList(Of PrecioClienteProd)(datos)
+    End Sub
+
+    Private Function PcSearch(r As PrecioClienteProd) As String
+        Return $"{r.Id_Cliente} {r.N_Cliente} {r.Cve_Cliente} {r.Precio_Lista} {r.Und_Venta} {r.Descuento}".ToLowerInvariant()
+    End Function
+
+    Private Sub ActualizarMarcados()
+        Dim n = _pcFull.Where(Function(r) r.Marcado).Count()
+        lblMarcados.Text = $"{n} marcado(s)"
+    End Sub
+
+    Private Sub OnMarcarTodos(sender As Object, e As EventArgs)
+        Dim marcar = Not _pcFull.Any(Function(r) r.Marcado)
+        For Each r In _pcFull : r.Marcado = marcar : Next
+        RebindPC()
+        ActualizarMarcados()
+    End Sub
+
+    Private Sub AplicarModPC(signo As Integer)
+        If Not PuedeGestionarPC() Then MsgPermiso("WRITE") : Return
+        Dim f = ParseDec(txtMonto.Text)
+        For Each r In _pcFull
+            If Not r.Marcado Then Continue For
+            Dim precio = r.Precio_Lista
+            If chkEnPorcentaje.Checked Then
+                precio = precio * (1 + signo * f / 100D)
+            Else
+                precio = precio + signo * f
+            End If
+            r.Precio_Lista = Math.Max(0D, Math.Round(precio, 2))
+        Next
+        RebindPC()
+    End Sub
+
+    Private Sub OnIgualarPVenta(sender As Object, e As EventArgs)
+        If Not PuedeGestionarPC() Then MsgPermiso("WRITE") : Return
+        Dim pv2 = If(_prod IsNot Nothing, _prod.PrecioVenta, 0D)
+        For Each r In _pcFull : If r.Marcado Then r.Precio_Lista = pv2
+        Next
+        RebindPC()
+    End Sub
+
+    Private Sub OnGrabarPreciosPC(sender As Object, e As EventArgs)
+        If Not PuedeGestionarPC() Then MsgPermiso("WRITE") : Return
+        Dim marcados = _pcFull.Where(Function(r) r.Marcado).ToList()
+        If marcados.Count = 0 Then MessageBox.Show("Marque al menos un registro.", "Clientes", MessageBoxButtons.OK, MessageBoxIcon.Warning) : Return
+        Try
+            Cursor = Cursors.WaitCursor
+            For Each r In marcados
+                ActualizarPrecioCliente(_prod.Id_Producto, r.Id_Cliente, r.Precio_Lista)
+            Next
+            Estado($"{marcados.Count} precio(s) actualizado(s).")
+            CargarPreciosCliente()
+        Catch ex As Exception
+            MessageBox.Show("Error al grabar precios: " & ex.Message, "Clientes", MessageBoxButtons.OK, MessageBoxIcon.Error)
+        Finally
+            Cursor = Cursors.Default
+        End Try
+    End Sub
+
+    Private Sub OnSelectPC(sender As Object, e As EventArgs)
+        Dim r = TryCast(If(gridPC.CurrentRow IsNot Nothing, gridPC.CurrentRow.DataBoundItem, Nothing), PrecioClienteProd)
+        _pcSel = r
+        If r Is Nothing Then lblClienteSel.Text = "— (seleccione un renglón)" : Return
+        lblClienteSel.Text = $"{r.Id_Cliente} · {r.N_Cliente}"
+        chkProdDesc.Checked = r.ProdDesc
+        txtDescPct.Text = r.Descuento.ToString("0.####")
+        dtVigencia.Value = If(r.Fh_Vencimiento < New Date(1901, 1, 1), Date.Today, r.Fh_Vencimiento)
+    End Sub
+
+    Private Sub OnActualizarDescuentoPC(sender As Object, e As EventArgs)
+        If Not PuedeGestionarPC() OrElse _pcSel Is Nothing Then Return
+        Try
+            Cursor = Cursors.WaitCursor
+            ActualizarDescuentoCliente(_prod.Id_Producto, _pcSel.Id_Cliente, chkProdDesc.Checked, ParseDec(txtDescPct.Text), dtVigencia.Value.Date)
+            Estado("Descuento actualizado.")
+            CargarPreciosCliente()
+        Catch ex As Exception
+            MessageBox.Show("Error al actualizar el descuento: " & ex.Message, "Clientes", MessageBoxButtons.OK, MessageBoxIcon.Error)
+        Finally
+            Cursor = Cursors.Default
+        End Try
+    End Sub
+
+    Private Sub OnBorrarPC(sender As Object, e As EventArgs)
+        If Not PuedeGestionarPC() OrElse _pcSel Is Nothing Then Return
+        If MessageBox.Show($"¿Borrar al cliente ""{_pcSel.N_Cliente}"" de la lista de precios de este producto?", "Clientes", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then Return
+        Try
+            Cursor = Cursors.WaitCursor
+            BorrarPrecioCliente(_prod.Id_Producto, _pcSel.Id_Cliente)
+            Estado("Registro borrado.")
+            CargarPreciosCliente()
+        Catch ex As Exception
+            MessageBox.Show("Error al borrar: " & ex.Message, "Clientes", MessageBoxButtons.OK, MessageBoxIcon.Error)
+        Finally
+            Cursor = Cursors.Default
+        End Try
+    End Sub
+
+    Private Sub OnInsertarClientePC(sender As Object, e As EventArgs)
+        If Not PuedeGestionarPC() Then MsgPermiso("WRITE") : Return
+        Dim disponibles = ClientesDisponibles(_prod.Id_Producto, Nothing, 200)
+        If disponibles.Count = 0 Then MessageBox.Show("No hay clientes disponibles para asignar.", "Clientes", MessageBoxButtons.OK, MessageBoxIcon.Information) : Return
+        Using dlg As New frmLookup("Clientes sin precio para este producto", disponibles,
+            {("Id_Cliente", "#", 70), ("N_Cliente", "Nombre del Cliente", 0), ("RFC", "RFC", 150)}, "Id_Cliente", 0)
+            If dlg.ShowDialog(Me) = DialogResult.OK Then
+                Dim c = TryCast(dlg.Seleccion, ClienteLista)
+                If c IsNot Nothing Then
+                    Try
+                        Cursor = Cursors.WaitCursor
+                        InsertarPrecioCliente(_prod.Id_Producto, c.Id_Cliente)
+                        Estado("Cliente insertado con el precio de venta.")
+                        CargarPreciosCliente()
+                    Catch ex As Exception
+                        MessageBox.Show("Error al insertar: " & ex.Message, "Clientes", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                    Finally
+                        Cursor = Cursors.Default
+                    End Try
+                End If
+            End If
+        End Using
+    End Sub
+
+    ' ── Proveedores (precios por proveedor, solo lectura) ────────────
+    Private Sub CargarPreciosProveedor()
+        Try
+            Cursor = Cursors.WaitCursor
+            _ppFull = ListarPreciosProveedor(_prod.Id_Producto)
+            _ppCargadoPara = _prod.Id_Producto
+            txtBuscarPP.Text = ""
+            RebindPP()
+        Catch ex As Exception
+            Estado("Error al cargar precios por proveedor: " & ex.Message)
+        Finally
+            Cursor = Cursors.Default
+        End Try
+    End Sub
+
+    Private Sub RebindPP()
+        Dim q = txtBuscarPP.Text.Trim().ToLowerInvariant()
+        Dim datos = _ppFull
+        If q <> "" Then
+            datos = _ppFull.Where(Function(r) $"{r.Id_Proveedor} {r.N_Proveedor} {r.Cve_Proveedor} {r.Precio_Lista} {r.Und_Venta}".ToLowerInvariant().Contains(q)).ToList()
+        End If
+        gridPP.DataSource = Nothing
+        gridPP.DataSource = New BindingList(Of PrecioProveedorProd)(datos)
     End Sub
 
     ' ── Seguridad ────────────────────────────────────────────────────
@@ -609,25 +1012,41 @@ Public Class ucProductos
         _chips.Actualizar(_perm)
 
         pnlLock.Visible = bloqueado
-        If bloqueado Then lblLock.Text = "🔒  Registro bloqueado — en uso por " & If(String.IsNullOrEmpty(_bloqueo.N_Usuario), _bloqueo.Id_Usuario, _bloqueo.N_Usuario)
+        If bloqueado Then lblLock.Text = "Registro bloqueado — en uso por " & If(String.IsNullOrEmpty(_bloqueo.N_Usuario), _bloqueo.Id_Usuario, _bloqueo.N_Usuario)
 
         lblBadge.Visible = _editando
         lblBadge.Text = If(_esNuevo, "● NUEVO REGISTRO", "● EDITANDO")
 
         Dim ro = Not _editando
-        For Each t In {txtCodigo, txtNombre, txtPVenta, txtDescuento, txtPCompra, txtPeso, txtVarPeso, txtPedNumero, txtPedAduana}
+        For Each t In {txtClave, txtNombre, txtPVenta, txtPCompra, txtPeso, txtVarPeso, txtPedNumero, txtPedAduana}
             t.ReadOnly = ro
         Next
         For Each b In {btnFamilia, btnUnidadInv, btnUnidadCosto, btnIvaVenta, btnIvaCompra, btnIeps}
             b.Enabled = _editando
         Next
-        For Each c In {chkAlmacenable, chkLotes, chkInactivo}
+        For Each c In {chkDescuento, chkInactivo, chkAlmacenable, chkLotes}
             c.Enabled = _editando
         Next
         dtPedFecha.Enabled = _editando
-        txtCaract.ReadOnly = Not _perm.Write
-        Dim puedeImg = hay AndAlso _perm.Write
-        btnImgSel.Enabled = puedeImg : btnImgGuardar.Enabled = puedeImg : btnImgQuitar.Enabled = puedeImg
+        ActualizarInfoBar()
+
+        ' Imagen: editable solo con producto guardado y permiso WRITE
+        Dim puedeImg = hay AndAlso Not _esNuevo AndAlso _perm.Write
+        For Each t In {txtAppNombre, txtMarca, txtOrigen, txtPresentacion, txtTipo}
+            t.ReadOnly = Not puedeImg
+        Next
+        txtCaract.ReadOnly = Not puedeImg
+        For Each b In {btnImgGrabar, btnChSel, btnChQuitar, btnGrSel, btnGrQuitar}
+            b.Enabled = puedeImg
+        Next
+
+        ' Clientes: gestión solo con producto guardado, permiso WRITE y sin bloqueo
+        Dim puedePC = PuedeGestionarPC()
+        For Each b In {btnMarcarTodos, btnAumentar, btnDisminuir, btnIgualar, btnGrabarPC, btnInsertarCli, btnActualizarDesc, btnBorrarCli}
+            b.Enabled = puedePC
+        Next
+        chkEnPorcentaje.Enabled = puedePC : chkProdDesc.Enabled = puedePC
+        txtMonto.ReadOnly = Not puedePC : txtDescPct.ReadOnly = Not puedePC : dtVigencia.Enabled = puedePC
     End Sub
 
 End Class
