@@ -347,28 +347,19 @@ Public Class ucProductos
         busq.Controls.Add(lblCountPC)
         busq.Controls.Add(New Label With {.Text = "clic en una fila para editar el descuento · checkbox para modificar precio", .Location = New Point(470, 8), .AutoSize = True, .ForeColor = Color.Silver, .Font = New Font("Segoe UI", 8.0F)})
 
-        gridPC = New RadGridView With {.Dock = DockStyle.Fill, .ReadOnly = False, .MultiSelect = False, .AutoGenerateColumns = False}
-        gridPC.ShowGroupPanel = False
-        gridPC.MasterTemplate.AllowAddNewRow = False
-        gridPC.MasterTemplate.ShowRowHeaderColumn = False
-        gridPC.SelectionMode = GridViewSelectionMode.FullRowSelect
-        Dim colChk As New GridViewCheckBoxColumn("Marcado") With {.HeaderText = " ", .FieldName = "Marcado", .Width = 36, .MaxWidth = 36}
-        gridPC.Columns.Add(colChk)
-        gridPC.Columns.Add(ColTxt("Id_Cliente", "Id", 60, True))
+        gridPC = New RadGridView()
+        GridBase.Configurar(gridPC, editable:=True)
+        gridPC.Columns.Add(GridBase.ColCheck("Marcado", " "))
+        gridPC.Columns.Add(GridBase.ColTxt("Id_Cliente", "Id", 60))
         gridPC.Columns.Add(New GridViewTextBoxColumn("N_Cliente") With {.HeaderText = "Cliente", .FieldName = "N_Cliente", .ReadOnly = True, .Width = 400, .MinWidth = 320})
-        gridPC.Columns.Add(ColTxt("Cve_Cliente", "Clave", 80, True))
-        Dim colPre As New GridViewDecimalColumn("Precio_Lista") With {.HeaderText = "Precio", .FieldName = "Precio_Lista", .Width = 110, .ReadOnly = True, .FormatString = "{0:N2}", .TextAlignment = ContentAlignment.MiddleRight}
-        gridPC.Columns.Add(colPre)
-        gridPC.Columns.Add(ColTxt("Und_Venta", "Unidad", 150, True))
-        gridPC.Columns.Add(ColTxt("Plazo_Rep", "Plazo", 60, True))
-        Dim colAct As New GridViewDateTimeColumn("Fh_Actualizacion") With {.HeaderText = "Actualización", .FieldName = "Fh_Actualizacion", .Width = 130, .ReadOnly = True, .FormatString = "{0:dd/MM/yyyy HH:mm}"}
-        gridPC.Columns.Add(colAct)
-        Dim colDesc As New GridViewDecimalColumn("Descuento") With {.HeaderText = "% Desc", .FieldName = "Descuento", .Width = 70, .ReadOnly = True, .FormatString = "{0:N2}", .TextAlignment = ContentAlignment.MiddleRight}
-        gridPC.Columns.Add(colDesc)
-        gridPC.Columns.Add(ColTxt("ProdDesc", "Desc", 50, True))
-        Dim colVence As New GridViewDateTimeColumn("Fh_Vencimiento") With {.HeaderText = "Vence", .FieldName = "Fh_Vencimiento", .Width = 100, .ReadOnly = True, .FormatString = "{0:dd/MM/yyyy}"}
-        gridPC.Columns.Add(colVence)
-        gridPC.AutoSizeColumnsMode = GridViewAutoSizeColumnsMode.Fill
+        gridPC.Columns.Add(GridBase.ColTxt("Cve_Cliente", "Clave", 80))
+        gridPC.Columns.Add(GridBase.ColDec("Precio_Lista", "Precio", 110))
+        gridPC.Columns.Add(GridBase.ColTxt("Und_Venta", "Unidad", 150))
+        gridPC.Columns.Add(GridBase.ColTxt("Plazo_Rep", "Plazo", 60))
+        gridPC.Columns.Add(GridBase.ColFecha("Fh_Actualizacion", "Actualización", 130, hora:=True))
+        gridPC.Columns.Add(GridBase.ColDec("Descuento", "% Desc", 70))
+        gridPC.Columns.Add(GridBase.ColTxt("ProdDesc", "Desc", 50))
+        gridPC.Columns.Add(GridBase.ColFecha("Fh_Vencimiento", "Vence", 100))
         AddHandler gridPC.CurrentRowChanged, AddressOf OnSelectPC
         AddHandler gridPC.CellValueChanged, Sub() ActualizarMarcados()
 
@@ -391,21 +382,15 @@ Public Class ucProductos
         AddHandler txtBuscarPP.TextChanged, Sub() RebindPP()
         busq.Controls.Add(txtBuscarPP)
 
-        gridPP = New RadGridView With {.Dock = DockStyle.Fill, .ReadOnly = True, .MultiSelect = False, .AutoGenerateColumns = False}
-        gridPP.ShowGroupPanel = False
-        gridPP.MasterTemplate.AllowAddNewRow = False
-        gridPP.MasterTemplate.ShowRowHeaderColumn = False
-        gridPP.SelectionMode = GridViewSelectionMode.FullRowSelect
-        gridPP.Columns.Add(ColTxt("Id_Proveedor", "Código", 90, True))
-        gridPP.Columns.Add(ColTxt("N_Proveedor", "Nombre", 0, True))
-        gridPP.Columns.Add(ColTxt("Cve_Proveedor", "Cve. Proveedor", 130, True))
-        Dim colPre As New GridViewDecimalColumn("Precio_Lista") With {.HeaderText = "Precio", .FieldName = "Precio_Lista", .Width = 120, .FormatString = "{0:N2}", .TextAlignment = ContentAlignment.MiddleRight}
-        gridPP.Columns.Add(colPre)
-        gridPP.Columns.Add(ColTxt("Und_Venta", "Und. Venta", 160, True))
-        gridPP.Columns.Add(ColTxt("Plazo_Rep", "Plazo Rep.", 90, True))
-        Dim colF As New GridViewDateTimeColumn("Fh_Actualizacion") With {.HeaderText = "Fecha Mod.", .FieldName = "Fh_Actualizacion", .Width = 110, .FormatString = "{0:dd/MM/yyyy}"}
-        gridPP.Columns.Add(colF)
-        gridPP.AutoSizeColumnsMode = GridViewAutoSizeColumnsMode.Fill
+        gridPP = New RadGridView()
+        GridBase.Configurar(gridPP)
+        gridPP.Columns.Add(GridBase.ColTxt("Id_Proveedor", "Código", 90))
+        gridPP.Columns.Add(GridBase.ColTxt("N_Proveedor", "Nombre", 0))
+        gridPP.Columns.Add(GridBase.ColTxt("Cve_Proveedor", "Cve. Proveedor", 130))
+        gridPP.Columns.Add(GridBase.ColDec("Precio_Lista", "Precio", 120))
+        gridPP.Columns.Add(GridBase.ColTxt("Und_Venta", "Und. Venta", 160))
+        gridPP.Columns.Add(GridBase.ColTxt("Plazo_Rep", "Plazo Rep.", 90))
+        gridPP.Columns.Add(GridBase.ColFecha("Fh_Actualizacion", "Fecha Mod.", 110))
 
         host.Controls.Add(gridPP)
         host.Controls.Add(busq)
@@ -437,11 +422,6 @@ Public Class ucProductos
         lblName = New Label With {.Location = New Point(x + 168, y + 3), .Size = New Size(192, 20), .ForeColor = Navy, .Font = New Font("Segoe UI", 8.75F, FontStyle.Bold), .Text = "—"}
         host.Controls.Add(lblName)
     End Sub
-    Private Function ColTxt(field As String, header As String, w As Integer, ro As Boolean) As GridViewTextBoxColumn
-        Dim c As New GridViewTextBoxColumn(field) With {.HeaderText = header, .FieldName = field, .ReadOnly = ro}
-        If w > 0 Then c.Width = w : c.MinWidth = Math.Min(w, 60)
-        Return c
-    End Function
 
     ' ── Catálogos / resolución de nombres ────────────────────────────
     Private Sub CargarCatalogos()
