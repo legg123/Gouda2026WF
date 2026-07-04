@@ -16,6 +16,14 @@
 
   <ItemGroup>
     <PackageReference Include="UI.for.WinForms.AllControls.Net80" Version="2026.2.520" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Assets\banner1.jpg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\banner2.jpg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\banner3.jpg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\qig-logo.jpg" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
