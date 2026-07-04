@@ -455,6 +455,14 @@ Network Trash Folder
 Temporary Items
 .apdisk
 
+# ── Gouda2026WF: artefactos del instalador (no versionar binarios) ──
+installer/publish/
+installer/*.wixpdb
+# *.msi ya está ignorado arriba
+
+# Capturas sueltas en la raíz
+/Acceso.jpg
+
 # content below from: https://github.com/github/gitignore/blob/master/Global/Windows.gitignore
 # Windows thumbnail cache files
 Thumbs.db

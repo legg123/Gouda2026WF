@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <!--
+    Instalador MSI de Gouda 2026 WF.
+    Se compila con:
+      wix build Gouda2026WF.wxs -d PublishDir=.\publish -o Gouda2026WF-Setup.msi
+    El contenido de PublishDir (salida de 'dotnet publish' self-contained win-x64)
+    se cosecha automáticamente con el elemento <Files>.
+  -->
+
+  <Package Name="Gouda 2026 WF"
+           Manufacturer="Quesos Importados Gouda"
+           Version="1.0.0.0"
+           UpgradeCode="02FC3E0D-E563-4C9E-8ABA-641F57050E7D"
+           Scope="perMachine"
+           Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="Ya hay una versión más reciente de Gouda 2026 WF instalada." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Icono y metadatos en Agregar o quitar programas -->
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Icon Id="AppIcon" SourceFile="$(var.PublishDir)\Gouda2026WF.exe" />
+
+    <Feature Id="Main" Title="Gouda 2026 WF" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="Shortcuts" />
+    </Feature>
+  </Package>
+
+  <!-- Carpeta de instalación: C:\Program Files\Gouda2026WF -->
+  <Fragment>
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Gouda2026WF" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="Gouda 2026 WF" />
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+  </Fragment>
+
+  <!-- Cosecha automática de todos los archivos publicados -->
+  <Fragment>
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.PublishDir)\**" />
+    </ComponentGroup>
+  </Fragment>
+
+  <!-- Accesos directos en Menú Inicio y Escritorio -->
+  <Fragment>
+    <Component Id="Shortcuts" Directory="AppMenuFolder" Guid="B72F0272-8159-4B7F-AD71-59A6B2F56CDB">
+      <Shortcut Id="StartMenuShortcut"
+                Name="Gouda 2026 WF"
+                Description="Sistema de Gestión Empresarial — Quesos Importados Gouda"
+                Target="[INSTALLFOLDER]Gouda2026WF.exe"
+                WorkingDirectory="INSTALLFOLDER" />
+      <Shortcut Id="DesktopShortcut"
+                Directory="DesktopFolder"
+                Name="Gouda 2026 WF"
+                Description="Sistema de Gestión Empresarial — Quesos Importados Gouda"
+                Target="[INSTALLFOLDER]Gouda2026WF.exe"
+                WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder Id="RemoveAppMenuFolder" Directory="AppMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKCU"
+                     Key="Software\QuesosImportadosGouda\Gouda2026WF"
+                     Name="installed" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Fragment>
+
+</Wix>
